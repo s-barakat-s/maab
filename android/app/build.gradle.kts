@@ -1,3 +1,7 @@
+import groovy.json.JsonSlurper
+import java.security.MessageDigest
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("kotlin-android")
@@ -43,16 +47,44 @@ flutter {
     source = "../.."
 }
 
-// Research Mushaf resources are staged only into the Android debug asset set.
-// Release/profile variants never receive these local, non-approved resources.
+// Research Mushaf resources are staged only into Android debug/profile assets.
+// Release variants never receive these local, non-approved resources.
 val repositoryRoot = rootProject.projectDir.parentFile
+val localProperties = Properties().apply {
+    rootProject.file("local.properties").inputStream().use(::load)
+}
+val dartExecutable = File(
+    localProperties.getProperty("flutter.sdk")
+        ?: throw GradleException("flutter.sdk is missing from android/local.properties"),
+    "bin/dart.bat",
+)
 val quranResourcesRoot = repositoryRoot.resolve("quran_resources")
 val qpcPackRoot = quranResourcesRoot.resolve("qpc_v4_tajweed_pack")
 val qpcPackInventory = quranResourcesRoot.resolve("qpc_v4_tajweed_pack_integrity.json")
 val qpcPackAuditor = repositoryRoot.resolve("tool/quran/qpc_v4/audit_qpc_v4_pack_integrity.js")
-val generatedQuranResearchAssets = layout.buildDirectory.dir("generated/quranResearchAssets/debug")
+val quranCoreRoot = quranResourcesRoot.resolve("qpc_research_core")
+val quranCoreDatabase = quranCoreRoot.resolve("quran_core.db")
+val quranCoreManifest = quranCoreRoot.resolve("quran_core_manifest.json")
+val tanzilCopyRoot = quranResourcesRoot.resolve("tanzil_simple_1_1_copy")
+val tanzilCopySource = tanzilCopyRoot.resolve("quran-simple.xml")
+val tanzilCopyArtifact = tanzilCopyRoot.resolve("tanzil_simple_1_1_copy_text.json")
+val tanzilCopyManifest = tanzilCopyRoot.resolve("tanzil_simple_1_1_copy_text_manifest.json")
+val tanzilCopyVerifier = repositoryRoot.resolve("tool/quran/tanzil/build_tanzil_copy_text.dart")
+val quranEncTafsirRoot = quranResourcesRoot.resolve("quranenc_arabic_moyassar")
+val quranEncTafsirSource = quranEncTafsirRoot.resolve("source/arabic_moyassar.sqlite")
+val quranEncTafsirListAll = quranEncTafsirRoot.resolve("source/translations_list_all.json")
+val quranEncTafsirListArabic = quranEncTafsirRoot.resolve("source/translations_list_ar.json")
+val quranEncTafsirArtifact = quranEncTafsirRoot.resolve("quranenc_arabic_moyassar_tafsir.json")
+val quranEncTafsirManifest = quranEncTafsirRoot.resolve("quranenc_arabic_moyassar_manifest.json")
+val quranEncTafsirVerifier = repositoryRoot.resolve("tool/quran/quranenc/build_quranenc_muyassar.dart")
+val qpcReflowRoot = quranResourcesRoot.resolve("qpc_v4_reflow")
+val qpcReflowManifest = qpcReflowRoot.resolve("manifest.json")
+val qpcReflowArtifact = qpcReflowRoot.resolve("qpc_v4_reflow_glyphs.json")
+val qpcReflowVerifier = repositoryRoot.resolve("tool/quran/qpc_v4/build_qpc_v4_reflow_bundle.js")
+val singleFontComparisonRoot = quranResourcesRoot.resolve("single_font_comparison/fonts")
+val generatedQuranResearchAssets = layout.buildDirectory.dir("generated/quranResearchAssets/nonRelease")
 val verifyQpcV4TajweedPackIntegrity by tasks.registering(Exec::class) {
-    description = "Verifies the research-only QPC V4 Tajweed pack before debug asset staging."
+    description = "Verifies the research-only QPC V4 Tajweed pack before debug/profile asset staging."
     workingDir(repositoryRoot)
     commandLine(
         "node",
@@ -69,8 +101,120 @@ val verifyQpcV4TajweedPackIntegrity by tasks.registering(Exec::class) {
     inputs.dir(qpcPackRoot.resolve("pages"))
     inputs.dir(qpcPackRoot.resolve("geometry"))
 }
+val verifyResearchQuranCoreIntegrity by tasks.registering {
+    description = "Verifies the research Quran Core manifest and database before debug/profile asset staging."
+    inputs.file(quranCoreManifest)
+    inputs.file(quranCoreDatabase)
+    doLast {
+        if (!quranCoreManifest.isFile) {
+            throw GradleException("Research Quran Core manifest is missing: $quranCoreManifest")
+        }
+        val manifest = JsonSlurper().parse(quranCoreManifest) as? Map<*, *>
+            ?: throw GradleException("Research Quran Core manifest must be a JSON object")
+        if (manifest["artifact"] != quranCoreDatabase.name) {
+            throw GradleException("Research Quran Core manifest names an unexpected artifact")
+        }
+        if (manifest["dataset_kind"] != "research") {
+            throw GradleException("Research Quran Core manifest has an unexpected dataset kind")
+        }
+        if (manifest["schema_version"] != 2) {
+            throw GradleException("Research Quran Core manifest has an unsupported schema version")
+        }
+        val expectedChecksum = manifest["database_sha256"] as? String
+        if (expectedChecksum == null || !Regex("^[a-f0-9]{64}$").matches(expectedChecksum)) {
+            throw GradleException("Research Quran Core manifest has an invalid database checksum")
+        }
+        if (!quranCoreDatabase.isFile) {
+            throw GradleException("Research Quran Core database is missing: $quranCoreDatabase")
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        quranCoreDatabase.inputStream().use { input ->
+            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        val actualChecksum = digest.digest().joinToString("") { "%02x".format(it) }
+        if (actualChecksum != expectedChecksum) {
+            throw GradleException(
+                "Research Quran Core database checksum mismatch " +
+                    "(expected $expectedChecksum, found $actualChecksum)",
+            )
+        }
+        logger.lifecycle("Research Quran Core integrity verified: $actualChecksum")
+    }
+}
+val verifyTanzilCopyTextIntegrity by tasks.registering(Exec::class) {
+    description = "Verifies all Tanzil Simple 1.1 copy-text Ayahs before debug/profile staging."
+    workingDir(repositoryRoot)
+    commandLine(
+        dartExecutable.absolutePath,
+        "run",
+        tanzilCopyVerifier.absolutePath,
+        "verify",
+        "--source",
+        tanzilCopySource.absolutePath,
+        "--core",
+        quranCoreDatabase.absolutePath,
+        "--artifact",
+        tanzilCopyArtifact.absolutePath,
+        "--manifest",
+        tanzilCopyManifest.absolutePath,
+    )
+    inputs.file(tanzilCopyVerifier)
+    inputs.file(tanzilCopySource)
+    inputs.file(tanzilCopyArtifact)
+    inputs.file(tanzilCopyManifest)
+    inputs.file(quranCoreDatabase)
+}
+val verifyQuranEncMuyassarIntegrity by tasks.registering(Exec::class) {
+    description = "Verifies QuranEnc Al-Muyassar coverage and checksums before debug/profile staging."
+    workingDir(repositoryRoot)
+    commandLine(
+        dartExecutable.absolutePath,
+        "run",
+        quranEncTafsirVerifier.absolutePath,
+        "verify",
+        "--source",
+        quranEncTafsirSource.absolutePath,
+        "--list-all",
+        quranEncTafsirListAll.absolutePath,
+        "--list-ar",
+        quranEncTafsirListArabic.absolutePath,
+        "--core",
+        quranCoreDatabase.absolutePath,
+        "--artifact",
+        quranEncTafsirArtifact.absolutePath,
+        "--manifest",
+        quranEncTafsirManifest.absolutePath,
+    )
+    inputs.file(quranEncTafsirVerifier)
+    inputs.file(quranEncTafsirSource)
+    inputs.file(quranEncTafsirListAll)
+    inputs.file(quranEncTafsirListArabic)
+    inputs.file(quranCoreDatabase)
+    inputs.file(quranEncTafsirArtifact)
+    inputs.file(quranEncTafsirManifest)
+}
+val verifyQpcV4ReflowIntegrity by tasks.registering(Exec::class) {
+    description = "Verifies the complete research QPC V4 reflow bundle before debug/profile staging."
+    workingDir(repositoryRoot)
+    commandLine("node", qpcReflowVerifier.absolutePath, "verify")
+    inputs.file(qpcReflowVerifier)
+    inputs.file(qpcReflowManifest)
+    inputs.file(qpcReflowArtifact)
+    inputs.dir(qpcReflowRoot.resolve("fonts"))
+}
 val prepareQuranResearchAssets by tasks.registering(Sync::class) {
-    dependsOn(verifyQpcV4TajweedPackIntegrity)
+    dependsOn(
+        verifyQpcV4TajweedPackIntegrity,
+        verifyResearchQuranCoreIntegrity,
+        verifyTanzilCopyTextIntegrity,
+        verifyQuranEncMuyassarIntegrity,
+        verifyQpcV4ReflowIntegrity,
+    )
     from(qpcPackRoot.resolve("manifest.json")) {
         into("flutter_assets/quran_research/qpc_v4_tajweed_pack")
     }
@@ -87,12 +231,49 @@ val prepareQuranResearchAssets by tasks.registering(Sync::class) {
     from(qpcPackRoot.resolve("README_RESEARCH_ONLY.md")) {
         into("flutter_assets/quran_research/qpc_v4_tajweed_pack")
     }
+    from(quranCoreDatabase) {
+        into("flutter_assets/quran_research/qpc_research_core")
+    }
+    from(quranCoreManifest) {
+        into("flutter_assets/quran_research/qpc_research_core")
+    }
+    from(tanzilCopyArtifact) {
+        into("flutter_assets/quran_research/tanzil_simple_1_1_copy")
+    }
+    from(tanzilCopyManifest) {
+        into("flutter_assets/quran_research/tanzil_simple_1_1_copy")
+    }
+    from(quranEncTafsirArtifact) {
+        into("flutter_assets/quran_research/quranenc_arabic_moyassar")
+    }
+    from(quranEncTafsirManifest) {
+        into("flutter_assets/quran_research/quranenc_arabic_moyassar")
+    }
+    from(qpcReflowManifest) {
+        into("flutter_assets/quran_research/qpc_v4_reflow")
+    }
+    from(qpcReflowArtifact) {
+        into("flutter_assets/quran_research/qpc_v4_reflow")
+    }
+    from(qpcReflowRoot.resolve("LICENSE-NOTICE.md")) {
+        into("flutter_assets/quran_research/qpc_v4_reflow")
+    }
+    from(qpcReflowRoot.resolve("fonts")) {
+        into("flutter_assets/quran_research/qpc_v4_reflow/fonts")
+    }
+    from(singleFontComparisonRoot.resolve("uthmanic_hafs_v20.ttf")) {
+        into("flutter_assets/quran_research/single_font_comparison/fonts")
+    }
+    from(singleFontComparisonRoot.resolve("AmiriQuran.ttf")) {
+        into("flutter_assets/quran_research/single_font_comparison/fonts")
+    }
     into(generatedQuranResearchAssets)
 }
 
 android.sourceSets.getByName("debug").assets.srcDir(generatedQuranResearchAssets)
+android.sourceSets.maybeCreate("profile").assets.srcDir(generatedQuranResearchAssets)
 tasks.configureEach {
-    if (name == "mergeDebugAssets") {
+    if (name == "mergeDebugAssets" || name == "mergeProfileAssets") {
         dependsOn(prepareQuranResearchAssets)
     }
 }

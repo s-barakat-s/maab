@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "artifact_id": "maab.qpc_v4_tajweed.reflow_proof.v1",
+  "edition": "QPC V4 Tajweed",
+  "research_only": true,
+  "production_approved": false,
+  "purpose": "Minimal reflowable glyph-rendering proof for Ayahs 1:4, 1:6, 1:7, and 2:255",
+  "distributor": "QUL by Tarteel AI",
+  "resource_page": "https://qul.tarteel.ai/resources/font/240",
+  "original_publisher": "King Fahd Glorious Quran Printing Complex",
+  "downloaded_at_utc": "2026-10-16T00:00:00Z",
+  "mapping_source": {
+    "repository": "https://github.com/hussainsajib/qpc-v4-mushaf-bundle",
+    "commit": "f84ccb5688d5404748a0d38e6c53e09df4469ec9",
+    "archive_sha256": "862e6afcdbb0d61329351513f18bf73fbebf9c871f9291a26155c65ddc2008bd",
+    "files": [
+      "data/words.csv",
+      "data/qpc_mapping.csv"
+    ]
+  },
+  "fonts": [
+    {
+      "page": 1,
+      "file": "fonts/p1.ttf",
+      "source_url": "https://static-cdn.tarteel.ai/qul/fonts/quran_fonts/v4-tajweed/ttf/p1.ttf",
+      "byte_length": 81796,
+      "sha256": "c698d2ba6b326a0d4a6b00c40581149127cd357092f2cd34f2d216fb8123462a"
+    },
+    {
+      "page": 42,
+      "file": "fonts/p42.ttf",
+      "source_url": "https://static-cdn.tarteel.ai/qul/fonts/quran_fonts/v4-tajweed/ttf/p42.ttf",
+      "byte_length": 291944,
+      "sha256": "34901bd317992a610656ca79c4758da5df7e8c8744ab24a0fc24656c73ba0296"
+    }
+  ],
+  "license_status": "Research/interoperability proof only. Verify current KFQPC and distributor terms before redistribution or production use."
+}

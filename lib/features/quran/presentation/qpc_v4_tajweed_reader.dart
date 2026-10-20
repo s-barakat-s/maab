@@ -8,11 +8,20 @@ import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/mushaf/mushaf_page_index_mapper.dart';
 import 'package:tasbeh/features/quran/application/mushaf/qpc_v4_tajweed_pack_source.dart';
+import 'package:tasbeh/features/quran/application/tafsir/quran_tafsir_provider.dart';
+import 'package:tasbeh/features/quran/application/text/quran_copy_text_provider.dart';
+import 'package:tasbeh/features/quran/application/translation/quran_translation_controller.dart';
 import 'package:tasbeh/features/quran/data/annotations/quran_annotation_store.dart';
 import 'package:tasbeh/features/quran/domain/annotations/quran_annotation.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
+import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/mushaf/mushaf_models.dart';
 import 'package:tasbeh/features/quran/domain/mushaf/qpc_v4_tajweed_pack.dart';
+import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
+import 'package:tasbeh/features/quran/presentation/quran_ayah_annotation_sheet.dart';
+import 'package:tasbeh/features/quran/presentation/tafsir_details_screen.dart';
+import 'package:tasbeh/features/quran/presentation/quran_translation_details_screen.dart';
+import 'package:tasbeh/features/quran/presentation/quran_translation_download_sheet.dart';
 
 /// RESEARCH ONLY — renders the unapproved QPC V4 content pack in debug builds.
 final class QpcV4TajweedReader extends StatefulWidget {
@@ -20,12 +29,24 @@ final class QpcV4TajweedReader extends StatefulWidget {
     required this.source,
     required this.manifest,
     required this.initialPageNumber,
+    this.initialAyahKey,
+    this.repository,
+    this.copyTextProvider,
+    this.tafsirProvider,
+    this.translationController,
+    this.annotationStore,
     super.key,
   });
 
   final QpcV4TajweedPackSource source;
   final QpcV4TajweedManifest manifest;
   final int initialPageNumber;
+  final AyahKey? initialAyahKey;
+  final QuranRepository? repository;
+  final QuranCopyTextProvider? copyTextProvider;
+  final QuranTafsirProvider? tafsirProvider;
+  final QuranTranslationController? translationController;
+  final QuranAnnotationStore? annotationStore;
 
   @override
   State<QpcV4TajweedReader> createState() => _QpcV4TajweedReaderState();
@@ -35,24 +56,35 @@ enum _SelectionEndpoint { anchor, extent }
 
 class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
   static const _darkShaderAsset = 'assets/shaders/qpc_tajweed_dark.frag';
+  static const _decodedPageRadius = 2;
   late final MushafPageIndexMapper _mapper;
   late final PageController _controller;
   Map<int, _QpcPageSlot> _window = const {};
+  final Map<int, ValueNotifier<_QpcPageSlot?>> _pageSlotNotifiers = {};
   AyahKey? _anchorAyahKey;
   AyahKey? _extentAyahKey;
   WordKey? _wordAnchorKey;
   WordKey? _wordExtentKey;
-  final _annotationStore = QuranAnnotationStore();
+  late final QuranAnnotationStore _annotationStore;
   List<QuranAnnotation> _annotations = const [];
   Object? _initialError;
   ui.FragmentProgram? _darkShaderProgram;
   late int _pageNumber;
   var _generation = 0;
+  var _annotationRefreshGeneration = 0;
   var _initializing = true;
   var _chromeVisible = false;
   var _wordHighlightMode = false;
   var _savingAnnotation = false;
+  var _copyingAyahs = false;
+  var _loadingTafsir = false;
+  var _loadingTranslation = false;
   var _activeSelectionHandlePointers = 0;
+  var _pageScrollActive = false;
+  int? _pendingWindowPage;
+  int? _preparingWindowPage;
+  int? _transitionFromPage;
+  var _pageChangeDirection = 1;
 
   void _setSelectionHandlePointerActive(bool active) {
     if (!mounted) return;
@@ -72,24 +104,37 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
       editionId: qpcV4TajweedEditionId,
       pageCount: widget.manifest.pageCount,
     );
+    _annotationStore = widget.annotationStore ?? QuranAnnotationStore();
     final valid =
         widget.initialPageNumber >= 1 &&
         widget.initialPageNumber <= widget.manifest.pageCount;
     _pageNumber = valid ? widget.initialPageNumber : 1;
+    _anchorAyahKey = widget.initialAyahKey;
+    _extentAyahKey = widget.initialAyahKey;
     _controller = PageController(
       initialPage: _mapper.viewIndexFor(
         MushafPageKey(qpcV4TajweedEditionId, _pageNumber),
       ),
     );
     _loadDarkShader();
-    _loadAnnotations();
     _initialize(valid);
   }
 
-  Future<void> _loadAnnotations() async {
+  Future<void> _refreshVisibleAnnotations() async {
+    final generation = ++_annotationRefreshGeneration;
+    final keys = <AyahKey>[
+      for (final slot in _window.values)
+        if (slot.page != null)
+          for (final region in slot.page!.geometry.ayahRegions) region.key,
+    ];
+    if (keys.isEmpty) return;
+    keys.sort();
     try {
-      final annotations = await _annotationStore.load();
-      if (!mounted) return;
+      final annotations = await _annotationStore.loadForAyahRange(
+        keys.first,
+        keys.last,
+      );
+      if (!mounted || generation != _annotationRefreshGeneration) return;
       setState(() => _annotations = annotations);
     } on Object catch (error) {
       debugPrint('Quran annotations unavailable: $error');
@@ -101,6 +146,9 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     _generation++;
     for (final slot in _window.values) {
       slot.page?.image.dispose();
+    }
+    for (final notifier in _pageSlotNotifiers.values) {
+      notifier.dispose();
     }
     _controller.dispose();
     super.dispose();
@@ -141,6 +189,7 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
         _window = window;
         _initializing = false;
       });
+      unawaited(_refreshVisibleAnnotations());
     } on Object catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() {
@@ -153,52 +202,198 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
   Future<Map<int, _QpcPageSlot>> _prepareWindowMap(
     int current, {
     Map<int, _QpcPageSlot> reuse = const {},
+    bool requiredPageOnly = false,
+    Set<int>? loadedPageNumbers,
   }) async {
-    final numbers = <int>[
-      if (current > 1) current - 1,
-      current,
-      if (current < widget.manifest.pageCount) current + 1,
-    ];
-    final prepared = <int, _QpcPageSlot>{};
-    await Future.wait([
-      for (final number in numbers)
-        () async {
-          final existing = reuse[number];
-          if (existing?.page != null) {
-            prepared[number] = existing!;
-            return;
-          }
-          try {
-            prepared[number] = _QpcPageSlot(
-              page: await widget.source.loadPage(number),
-            );
-          } on Object catch (error) {
-            prepared[number] = _QpcPageSlot(error: error);
-          }
-        }(),
-    ]);
+    final numbers = requiredPageOnly
+        ? <int>[current]
+        : _windowPageNumbers(current);
+    final prepared = requiredPageOnly
+        ? Map<int, _QpcPageSlot>.of(reuse)
+        : <int, _QpcPageSlot>{};
+    Future<void> loadNumber(int number) async {
+      final existing = reuse[number];
+      if (existing?.page != null) {
+        prepared[number] = existing!;
+        return;
+      }
+      try {
+        final page = await widget.source.loadPage(number);
+        prepared[number] = _QpcPageSlot(page: page);
+        loadedPageNumbers?.add(number);
+      } on Object catch (error) {
+        prepared[number] = _QpcPageSlot(error: error);
+      }
+    }
+
+    if (reuse.isEmpty && !requiredPageOnly) {
+      await Future.wait([for (final number in numbers) loadNumber(number)]);
+    } else {
+      for (final number in numbers) {
+        if (_pendingWindowPage != null && _pendingWindowPage != current) break;
+        await loadNumber(number);
+      }
+    }
     return Map.unmodifiable(prepared);
   }
 
-  Future<void> _prepareWindow(int current) async {
+  List<int> _windowPageNumbers(int current) {
+    final direction = _pageChangeDirection;
+    final offsets = <int>[0, direction, -direction];
+    for (var distance = 2; distance <= _decodedPageRadius; distance++) {
+      offsets
+        ..add(distance * direction)
+        ..add(-distance * direction);
+    }
+    return [
+      for (final offset in offsets)
+        if (current + offset >= 1 &&
+            current + offset <= widget.manifest.pageCount)
+          current + offset,
+    ];
+  }
+
+  Future<void> _prepareWindow(
+    int current, {
+    bool requiredPageOnly = false,
+  }) async {
+    if (_preparingWindowPage != null) return;
     final generation = ++_generation;
-    final prepared = await _prepareWindowMap(current, reuse: _window);
+    _preparingWindowPage = current;
+    final loadedPageNumbers = <int>{};
+    final prepared = await _prepareWindowMap(
+      current,
+      reuse: _window,
+      requiredPageOnly: requiredPageOnly,
+      loadedPageNumbers: loadedPageNumbers,
+    );
     if (!mounted || generation != _generation) {
-      _disposePreparedPages(prepared, _window);
+      _disposePreparedPages(
+        prepared,
+        _window,
+        onlyPageNumbers: loadedPageNumbers,
+      );
+      if (generation == _generation) _preparingWindowPage = null;
       return;
     }
+    _preparingWindowPage = null;
+
+    final latestTarget = _pendingWindowPage;
+    if (latestTarget != current) {
+      if (latestTarget != null) {
+        _mergeUsefulPreparedPages(prepared, loadedPageNumbers, latestTarget);
+      } else {
+        _disposePreparedPages(
+          prepared,
+          _window,
+          onlyPageNumbers: loadedPageNumbers,
+        );
+      }
+      _resumePendingPreparation();
+      return;
+    }
+
+    final retained = _retainedWindowFor(current, prepared);
+    _disposePreparedPages(
+      prepared,
+      retained,
+      onlyPageNumbers: loadedPageNumbers,
+    );
+    _publishPreparedWindow(retained);
+    if (!requiredPageOnly) {
+      if (_pendingWindowPage == current) _pendingWindowPage = null;
+      return;
+    }
+
+    if (!_pageScrollActive && _pendingWindowPage == current) {
+      unawaited(_prepareWindow(current));
+    }
+  }
+
+  Map<int, _QpcPageSlot> _retainedWindowFor(
+    int target,
+    Map<int, _QpcPageSlot> candidates,
+  ) {
+    final retainedPages = _windowPageNumbers(target).toSet();
+    final transitionFrom = _transitionFromPage;
+    if (_pageScrollActive && transitionFrom != null) {
+      retainedPages.add(transitionFrom);
+    }
+    final retained = <int, _QpcPageSlot>{};
+    for (final pageNumber in retainedPages) {
+      final slot = candidates[pageNumber];
+      if (slot != null) retained[pageNumber] = slot;
+    }
+    return Map.unmodifiable(retained);
+  }
+
+  void _mergeUsefulPreparedPages(
+    Map<int, _QpcPageSlot> prepared,
+    Set<int> loadedPageNumbers,
+    int target,
+  ) {
+    final candidates = Map<int, _QpcPageSlot>.of(_window);
+    for (final pageNumber in loadedPageNumbers) {
+      final slot = prepared[pageNumber];
+      if (slot != null) candidates[pageNumber] = slot;
+    }
+    final retained = _retainedWindowFor(target, candidates);
+    _disposePreparedPages(
+      prepared,
+      retained,
+      onlyPageNumbers: loadedPageNumbers,
+    );
+    _publishPreparedWindow(retained);
+  }
+
+  void _publishPreparedWindow(Map<int, _QpcPageSlot> prepared) {
     final previous = _window;
-    setState(() => _window = prepared);
+    _window = prepared;
+    unawaited(_refreshVisibleAnnotations());
+    final changedPages = <int>{...previous.keys, ...prepared.keys};
+    for (final pageNumber in changedPages) {
+      final previousSlot = previous[pageNumber];
+      final preparedSlot = prepared[pageNumber];
+      if (identical(previousSlot, preparedSlot)) continue;
+      final notifier = _pageSlotNotifiers[pageNumber];
+      if (notifier != null) notifier.value = preparedSlot;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _disposePreparedPages(previous, prepared);
     });
   }
 
+  void _preparePendingWindowAtIdle() {
+    if (!mounted || _pageScrollActive) return;
+    final target = _pendingWindowPage;
+    if (target == null) return;
+    final retained = _retainedWindowFor(target, _window);
+    if (retained.length != _window.length) {
+      _publishPreparedWindow(retained);
+    }
+    unawaited(_prepareWindow(target));
+  }
+
+  void _resumePendingPreparation() {
+    if (!mounted || _preparingWindowPage != null) return;
+    final target = _pendingWindowPage;
+    if (target == null) return;
+    if (_window[target]?.page == null) {
+      unawaited(_prepareWindow(target, requiredPageOnly: true));
+    } else if (!_pageScrollActive) {
+      _preparePendingWindowAtIdle();
+    }
+  }
+
   void _disposePreparedPages(
     Map<int, _QpcPageSlot> candidates,
-    Map<int, _QpcPageSlot> retained,
-  ) {
+    Map<int, _QpcPageSlot> retained, {
+    Set<int>? onlyPageNumbers,
+  }) {
     for (final entry in candidates.entries) {
+      if (onlyPageNumbers != null && !onlyPageNumbers.contains(entry.key)) {
+        continue;
+      }
       final page = entry.value.page;
       if (page != null && !identical(retained[entry.key]?.page, page)) {
         page.image.dispose();
@@ -209,9 +404,35 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
   void _onPageChanged(int index) {
     final key = _mapper.pageKeyForViewIndex(index);
     if (key.pageNumber == _pageNumber) return;
+    final previousPage = _pageNumber;
     _pageNumber = key.pageNumber;
-    unawaited(_prepareWindow(key.pageNumber));
+    _transitionFromPage = previousPage;
+    _pageChangeDirection = key.pageNumber > previousPage ? 1 : -1;
+    _pendingWindowPage = key.pageNumber;
+    if (_window[key.pageNumber]?.page == null) {
+      unawaited(_prepareWindow(key.pageNumber, requiredPageOnly: true));
+    } else if (!_pageScrollActive) {
+      _preparePendingWindowAtIdle();
+    }
   }
+
+  bool _handlePageScrollNotification(ScrollNotification notification) {
+    if (notification.depth != 0) return false;
+    if (notification is ScrollStartNotification) {
+      _pageScrollActive = true;
+    } else if (notification is ScrollEndNotification) {
+      _pageScrollActive = false;
+      _transitionFromPage = null;
+      _preparePendingWindowAtIdle();
+    }
+    return false;
+  }
+
+  ValueNotifier<_QpcPageSlot?> _pageSlotNotifier(int pageNumber) =>
+      _pageSlotNotifiers.putIfAbsent(
+        pageNumber,
+        () => ValueNotifier(_window[pageNumber]),
+      );
 
   void _handleAyahTap(AyahKey? tappedAyah) {
     if (tappedAyah != null && _anchorAyahKey == null) return;
@@ -243,7 +464,11 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     }
     if (tappedWord != null) {
       final matches = _annotations
-          .where((annotation) => annotation.containsWord(tappedWord))
+          .where(
+            (annotation) =>
+                annotation.granularity == QuranAnnotationGranularity.word &&
+                annotation.containsWord(tappedWord),
+          )
           .toList(growable: false);
       if (matches.isNotEmpty) {
         unawaited(_showAnnotationDetails(matches));
@@ -290,10 +515,7 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     });
   }
 
-  void _moveWordSelectionEndpoint(
-    _SelectionEndpoint endpoint,
-    WordKey word,
-  ) {
+  void _moveWordSelectionEndpoint(_SelectionEndpoint endpoint, WordKey word) {
     if (_wordAnchorKey == null || _wordExtentKey == null) return;
     final current = endpoint == _SelectionEndpoint.anchor
         ? _wordAnchorKey
@@ -353,11 +575,78 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     final anchor = _anchorAyahKey;
     final extent = _extentAyahKey;
     if (anchor == null || extent == null) return;
-    final saved = await _createAnnotation(
-      granularity: QuranAnnotationGranularity.ayah,
-      startIdentity: anchor.serialize(),
-      endIdentity: extent.serialize(),
-    );
+    final repository = widget.repository;
+    if (repository == null) {
+      _showMessage('تعذر تحميل نص الآية. حاول مرة أخرى.');
+      return;
+    }
+    final first = anchor.compareTo(extent) <= 0 ? anchor : extent;
+    final last = anchor.compareTo(extent) <= 0 ? extent : anchor;
+    setState(() => _savingAnnotation = true);
+    bool saved;
+    try {
+      final ayahs = await repository.getAyahRange(first, last);
+      if (ayahs.isEmpty) throw StateError('Selected Ayah range is empty');
+      final existing = <AyahKey, QuranAnnotation?>{};
+      for (final ayah in ayahs) {
+        existing[ayah.key] = await _annotationStore.loadExactAyah(ayah.key);
+      }
+      final surahNames = <int, String>{};
+      for (final surahNumber in ayahs.map((value) => value.key.surahNumber).toSet()) {
+        final surah = await repository.getSurah(surahNumber);
+        if (surah != null) surahNames[surahNumber] = surah.nameArabic;
+      }
+      if (!mounted) return;
+      final colors = existing.values.map((value) => value?.colorId).toSet();
+      final mixedColors = colors.length > 1;
+      final edit = await showQuranAyahAnnotationSheet(
+        context,
+        ayahs: ayahs,
+        surahNames: surahNames,
+        initialColor: mixedColors ? null : colors.singleOrNull,
+        mixedInitialColors: mixedColors,
+        initialNote: ayahs.length == 1 ? existing[ayahs.single.key]?.comment : null,
+      );
+      if (edit == null || !mounted) return;
+      final now = DateTime.now().toUtc();
+      final upserts = <QuranAnnotation>[];
+      final deletions = <String>[];
+      for (final ayah in ayahs) {
+        final current = existing[ayah.key];
+        final color = edit.colorChanged ? edit.colorId : current?.colorId;
+        final note = ayahs.length == 1 ? edit.note : current?.comment;
+        if (color == null && (note?.trim().isEmpty ?? true)) {
+          if (current != null) deletions.add(current.id);
+          continue;
+        }
+        upserts.add(
+          QuranAnnotation(
+            id: current?.id ?? 'qra-ayah-${ayah.key.serialize()}',
+            editionId: qpcV4ResearchAnnotationEditionId,
+            granularity: QuranAnnotationGranularity.ayah,
+            startIdentity: ayah.key.serialize(),
+            endIdentity: ayah.key.serialize(),
+            colorId: color,
+            comment: note,
+            createdAt: current?.createdAt ?? now,
+            lastModifiedAt: now,
+          ),
+        );
+      }
+      await _annotationStore.applyChanges(
+        upserts: upserts,
+        deleteIds: deletions,
+      );
+      await _refreshVisibleAnnotations();
+      if (mounted) _showMessage('حُفظت الملاحظة والتمييز على هذا الجهاز.');
+      saved = true;
+    } on Object catch (error) {
+      debugPrint('Unable to save Ayah annotations: $error');
+      if (mounted) _showMessage('تعذر حفظ الملاحظة والتمييز. حاول مرة أخرى.');
+      saved = false;
+    } finally {
+      if (mounted) setState(() => _savingAnnotation = false);
+    }
     if (!saved || !mounted) return;
     setState(() {
       _anchorAyahKey = null;
@@ -383,11 +672,6 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     required String startIdentity,
     required String endIdentity,
   }) async {
-    if (_annotations.length >=
-        QuranAnnotationStore.maximumAnnotationsPerEdition) {
-      _showMessage('بلغت الحد الأقصى: ٥٠٠ تمييز لهذه النسخة البحثية.');
-      return false;
-    }
     final edit = await _showAnnotationEditor(context);
     if (edit == null || !mounted) return false;
     final now = DateTime.now().toUtc();
@@ -407,13 +691,13 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
       createdAt: now,
       lastModifiedAt: now,
     );
-    return _persistAnnotations([..._annotations, annotation]);
+    return _persistAnnotation(annotation);
   }
 
   Future<void> _editAnnotation(QuranAnnotation annotation) async {
     final edit = await _showAnnotationEditor(
       context,
-      initialColor: annotation.colorId,
+      initialColor: annotation.colorId ?? QuranHighlightColorId.yellow,
       initialComment: annotation.comment,
     );
     if (edit == null || !mounted) return;
@@ -423,10 +707,7 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
       clearComment: edit.comment == null,
       lastModifiedAt: DateTime.now().toUtc(),
     );
-    await _persistAnnotations([
-      for (final value in _annotations)
-        if (value.id == annotation.id) replacement else value,
-    ]);
+    await _persistAnnotation(replacement);
   }
 
   Future<void> _deleteAnnotation(QuranAnnotation annotation) async {
@@ -448,22 +729,29 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await _persistAnnotations([
-      for (final value in _annotations)
-        if (value.id != annotation.id) value,
-    ], successMessage: 'حُذف التمييز.');
+    setState(() => _savingAnnotation = true);
+    try {
+      await _annotationStore.delete(annotation.id);
+      await _refreshVisibleAnnotations();
+      if (mounted) _showMessage('حُذف التمييز.');
+    } on Object catch (error) {
+      debugPrint('Unable to delete Quran annotation: $error');
+      if (mounted) _showMessage('تعذر حذف التمييز. حاول مرة أخرى.');
+    } finally {
+      if (mounted) setState(() => _savingAnnotation = false);
+    }
   }
 
-  Future<bool> _persistAnnotations(
-    List<QuranAnnotation> annotations, {
+  Future<bool> _persistAnnotation(
+    QuranAnnotation annotation, {
     String successMessage = 'حُفظ التمييز على هذا الجهاز.',
   }) async {
     if (_savingAnnotation) return false;
     setState(() => _savingAnnotation = true);
     try {
-      await _annotationStore.save(annotations);
+      await _annotationStore.upsert(annotation);
+      await _refreshVisibleAnnotations();
       if (!mounted) return true;
-      setState(() => _annotations = List.unmodifiable(annotations));
       _showMessage(successMessage);
       return true;
     } on Object catch (error) {
@@ -475,9 +763,7 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     }
   }
 
-  Future<void> _showAnnotationDetails(
-    List<QuranAnnotation> annotations,
-  ) async {
+  Future<void> _showAnnotationDetails(List<QuranAnnotation> annotations) async {
     final selected = await showModalBottomSheet<_AnnotationAction>(
       context: context,
       showDragHandle: true,
@@ -498,8 +784,14 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
               Card(
                 child: ListTile(
                   leading: CircleAvatar(
-                    backgroundColor: _highlightColor(annotation.colorId),
-                    child: const Icon(Icons.format_color_fill_rounded),
+                    backgroundColor: annotation.colorId == null
+                        ? Theme.of(context).colorScheme.surfaceContainerHighest
+                        : _highlightColor(annotation.colorId!),
+                    child: Icon(
+                      annotation.colorId == null
+                          ? Icons.edit_note_rounded
+                          : Icons.format_color_fill_rounded,
+                    ),
                   ),
                   title: Text(
                     annotation.granularity == QuranAnnotationGranularity.ayah
@@ -544,6 +836,206 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     } else {
       await _editAnnotation(selected.annotation);
     }
+  }
+
+  Future<void> _copyAyahSelection() async {
+    if (_copyingAyahs) return;
+    final repository = widget.repository;
+    final copyTextProvider = widget.copyTextProvider;
+    final anchor = _anchorAyahKey;
+    final extent = _extentAyahKey;
+    if (repository == null ||
+        copyTextProvider == null ||
+        anchor == null ||
+        extent == null) {
+      _showMessage('تعذر نسخ الآيات كاملة. حاول مرة أخرى.');
+      return;
+    }
+    final start = anchor.compareTo(extent) <= 0 ? anchor : extent;
+    final end = anchor.compareTo(extent) <= 0 ? extent : anchor;
+    setState(() => _copyingAyahs = true);
+    try {
+      final ayahs = await _loadCompleteAyahRange(repository, start, end);
+      final copyTexts = await copyTextProvider.getAyahTexts(
+        ayahs.map((ayah) => ayah.key).toList(growable: false),
+      );
+      if (copyTexts == null || copyTexts.length != ayahs.length) {
+        throw StateError('Tanzil copy text is incomplete for selection');
+      }
+      final surahNumbers = ayahs.map((ayah) => ayah.key.surahNumber).toSet();
+      final surahEntries = await Future.wait(
+        surahNumbers.map(
+          (number) async => MapEntry(number, await repository.getSurah(number)),
+        ),
+      );
+      final surahs = <int, QuranSurah>{};
+      for (final entry in surahEntries) {
+        final surah = entry.value;
+        if (surah == null) {
+          throw StateError('Missing Surah metadata for ${entry.key}');
+        }
+        surahs[entry.key] = surah;
+      }
+      final clipboardText = _formatCopiedAyahs(ayahs, copyTexts, surahs);
+      await Clipboard.setData(ClipboardData(text: clipboardText));
+      if (mounted) _showMessage('تم نسخ الآيات');
+    } on Object catch (error) {
+      debugPrint('Unable to copy selected Ayahs: $error');
+      if (mounted) {
+        _showMessage('تعذر نسخ الآيات كاملة. حاول مرة أخرى.');
+      }
+    } finally {
+      if (mounted) setState(() => _copyingAyahs = false);
+    }
+  }
+
+  Future<void> _showTafsirSelection() async {
+    if (_loadingTafsir) return;
+    final repository = widget.repository;
+    final tafsirProvider = widget.tafsirProvider;
+    final anchor = _anchorAyahKey;
+    final extent = _extentAyahKey;
+    if (repository == null ||
+        tafsirProvider == null ||
+        anchor == null ||
+        extent == null) {
+      _showMessage('تعذر تحميل التفسير. حاول مرة أخرى.');
+      return;
+    }
+    final start = anchor.compareTo(extent) <= 0 ? anchor : extent;
+    final end = anchor.compareTo(extent) <= 0 ? extent : anchor;
+    setState(() => _loadingTafsir = true);
+    AyahKey? initialAyah;
+    try {
+      final indexes = await Future.wait<int?>([
+        repository.resolveGlobalAyahIndex(start),
+        repository.resolveGlobalAyahIndex(end),
+      ]);
+      final firstAyah = await repository.getAyah(start);
+      if (indexes[0] == null ||
+          indexes[1] == null ||
+          indexes[0]! > indexes[1]! ||
+          firstAyah?.key != start ||
+          firstAyah?.globalIndex != indexes[0]) {
+        throw StateError('Selected Ayah boundaries are unavailable');
+      }
+      initialAyah = start;
+    } on Object catch (error) {
+      debugPrint('Unable to show selected Ayah tafsir: $error');
+      if (mounted) _showMessage('تعذر تحميل التفسير كاملًا. حاول مرة أخرى.');
+    } finally {
+      if (mounted) setState(() => _loadingTafsir = false);
+    }
+    if (!mounted || initialAyah == null) return;
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 280),
+        reverseTransitionDuration: const Duration(milliseconds: 240),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            TafsirDetailsScreen(
+              initialAyah: initialAyah!,
+              repository: repository,
+              tafsirProvider: tafsirProvider,
+            ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          final progress = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return AnimatedBuilder(
+            animation: progress,
+            child: FadeTransition(opacity: progress, child: child),
+            builder: (context, child) => Transform.translate(
+              offset: Offset(
+                0,
+                (animation.status == AnimationStatus.reverse ? 8 : 12) *
+                    (1 - progress.value),
+              ),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _showTranslationSelection() async {
+    if (_loadingTranslation) return;
+    final repository = widget.repository;
+    final translationController = widget.translationController;
+    final anchor = _anchorAyahKey;
+    final extent = _extentAyahKey;
+    if (repository == null ||
+        translationController == null ||
+        anchor == null ||
+        extent == null) {
+      _showMessage('تعذر تحميل الترجمة. حاول مرة أخرى.');
+      return;
+    }
+    final start = anchor.compareTo(extent) <= 0 ? anchor : extent;
+    final end = anchor.compareTo(extent) <= 0 ? extent : anchor;
+    setState(() => _loadingTranslation = true);
+    AyahKey? initialAyah;
+    try {
+      final indexes = await Future.wait<int?>([
+        repository.resolveGlobalAyahIndex(start),
+        repository.resolveGlobalAyahIndex(end),
+      ]);
+      final firstAyah = await repository.getAyah(start);
+      if (indexes[0] == null ||
+          indexes[1] == null ||
+          indexes[0]! > indexes[1]! ||
+          firstAyah?.key != start ||
+          firstAyah?.globalIndex != indexes[0]) {
+        throw StateError('Selected Ayah boundaries are unavailable');
+      }
+      if (!mounted) return;
+      final available = await showQuranTranslationDownloadSheet(
+        context,
+        translationController,
+      );
+      if (available) initialAyah = start;
+    } on Object catch (error) {
+      debugPrint('Unable to show selected Ayah translation: $error');
+      if (mounted) {
+        _showMessage('تعذر تحميل الترجمة كاملة. حاول مرة أخرى.');
+      }
+    } finally {
+      if (mounted) setState(() => _loadingTranslation = false);
+    }
+    if (!mounted || initialAyah == null) return;
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 280),
+        reverseTransitionDuration: const Duration(milliseconds: 240),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            QuranTranslationDetailsScreen(
+              initialAyah: initialAyah!,
+              repository: repository,
+              translationController: translationController,
+            ),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          final progress = CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutCubic,
+            reverseCurve: Curves.easeInCubic,
+          );
+          return AnimatedBuilder(
+            animation: progress,
+            child: FadeTransition(opacity: progress, child: child),
+            builder: (context, child) => Transform.translate(
+              offset: Offset(
+                0,
+                (animation.status == AnimationStatus.reverse ? 8 : 12) *
+                    (1 - progress.value),
+              ),
+              child: child,
+            ),
+          );
+        },
+      ),
+    );
   }
 
   void _showMessage(String message) {
@@ -623,55 +1115,65 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
         children: [
           Directionality(
             textDirection: TextDirection.ltr,
-            child: PageView.builder(
-              controller: _controller,
-              itemCount: _mapper.pageCount,
-              allowImplicitScrolling: true,
-              physics: _activeSelectionHandlePointers > 0
-                  ? const NeverScrollableScrollPhysics()
-                  : null,
-              onPageChanged: _onPageChanged,
-              itemBuilder: (context, index) {
-                final key = _mapper.pageKeyForViewIndex(index);
-                final slot = _window[key.pageNumber];
-                if (slot == null) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                if (slot.page == null || slot.error != null) {
-                  return const _QpcMessage('تعذر تجهيز صفحة المصحف البحثية.');
-                }
-                return _FullScreenMushafLayout(
-                  page: slot.page!,
-                  darkShaderProgram: _darkShaderProgram,
-                  anchorAyahKey: _anchorAyahKey,
-                  extentAyahKey: _extentAyahKey,
-                  wordAnchorKey: _wordAnchorKey,
-                  wordExtentKey: _wordExtentKey,
-                  wordHighlightMode: _wordHighlightMode,
-                  annotations: _annotations,
-                  onTapAyah: _handleAyahTap,
-                  onTapWord: _handleWordTap,
-                  onLongPressWord: _restartWordSelection,
-                  onLongPressAyah: _startSelection,
-                  startHandleEndpoint: key.pageNumber == startBoundaryPage
-                      ? startHandleEndpoint
-                      : null,
-                  endHandleEndpoint: key.pageNumber == endBoundaryPage
-                      ? endHandleEndpoint
-                      : null,
-                  onMoveSelectionEndpoint: _moveSelectionEndpoint,
-                  wordStartHandleEndpoint:
-                      key.pageNumber == wordStartBoundaryPage
-                      ? wordStartHandleEndpoint
-                      : null,
-                  wordEndHandleEndpoint: key.pageNumber == wordEndBoundaryPage
-                      ? wordEndHandleEndpoint
-                      : null,
-                  onMoveWordSelectionEndpoint: _moveWordSelectionEndpoint,
-                  onHandlePointerActiveChanged:
-                      _setSelectionHandlePointerActive,
-                );
-              },
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _handlePageScrollNotification,
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: _mapper.pageCount,
+                allowImplicitScrolling: true,
+                physics: _activeSelectionHandlePointers > 0
+                    ? const NeverScrollableScrollPhysics()
+                    : null,
+                onPageChanged: _onPageChanged,
+                itemBuilder: (context, index) {
+                  final key = _mapper.pageKeyForViewIndex(index);
+                  return ValueListenableBuilder<_QpcPageSlot?>(
+                    valueListenable: _pageSlotNotifier(key.pageNumber),
+                    builder: (context, slot, _) {
+                      if (slot == null) {
+                        return const Center(child: CircularProgressIndicator());
+                      }
+                      if (slot.page == null || slot.error != null) {
+                        return const _QpcMessage(
+                          'تعذر تجهيز صفحة المصحف البحثية.',
+                        );
+                      }
+                      return _FullScreenMushafLayout(
+                        page: slot.page!,
+                        darkShaderProgram: _darkShaderProgram,
+                        anchorAyahKey: _anchorAyahKey,
+                        extentAyahKey: _extentAyahKey,
+                        wordAnchorKey: _wordAnchorKey,
+                        wordExtentKey: _wordExtentKey,
+                        wordHighlightMode: _wordHighlightMode,
+                        annotations: _annotations,
+                        onTapAyah: _handleAyahTap,
+                        onTapWord: _handleWordTap,
+                        onLongPressWord: _restartWordSelection,
+                        onLongPressAyah: _startSelection,
+                        startHandleEndpoint: key.pageNumber == startBoundaryPage
+                            ? startHandleEndpoint
+                            : null,
+                        endHandleEndpoint: key.pageNumber == endBoundaryPage
+                            ? endHandleEndpoint
+                            : null,
+                        onMoveSelectionEndpoint: _moveSelectionEndpoint,
+                        wordStartHandleEndpoint:
+                            key.pageNumber == wordStartBoundaryPage
+                            ? wordStartHandleEndpoint
+                            : null,
+                        wordEndHandleEndpoint:
+                            key.pageNumber == wordEndBoundaryPage
+                            ? wordEndHandleEndpoint
+                            : null,
+                        onMoveWordSelectionEndpoint: _moveWordSelectionEndpoint,
+                        onHandlePointerActiveChanged:
+                            _setSelectionHandlePointerActive,
+                      );
+                    },
+                  );
+                },
+              ),
             ),
           ),
           IgnorePointer(
@@ -686,10 +1188,16 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
                 child: _MushafBottomToolbar(
                   mode: toolbarMode,
                   saving: _savingAnnotation,
+                  copying: _copyingAyahs,
+                  loadingTafsir: _loadingTafsir,
+                  loadingTranslation: _loadingTranslation,
                   canSaveWordSelection:
                       _wordAnchorKey != null && _wordExtentKey != null,
                   onBack: () => Navigator.of(context).maybePop(),
                   onEnterWordHighlightMode: _enterWordHighlightMode,
+                  onCopyAyahSelection: _copyAyahSelection,
+                  onShowTafsirSelection: _showTafsirSelection,
+                  onShowTranslationSelection: _showTranslationSelection,
                   onSaveAyahSelection: _saveAyahSelection,
                   onCancelWordHighlightMode: _cancelWordHighlightMode,
                   onSaveWordSelection: _saveWordSelection,
@@ -705,6 +1213,81 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
       child: ColoredBox(color: colors.background, child: content),
     );
   }
+}
+
+Future<List<QuranAyah>> _loadCompleteAyahRange(
+  QuranRepository repository,
+  AyahKey start,
+  AyahKey end,
+) async {
+  final indexes = await Future.wait<int?>([
+    repository.resolveGlobalAyahIndex(start),
+    repository.resolveGlobalAyahIndex(end),
+  ]);
+  final startIndex = indexes[0];
+  final endIndex = indexes[1];
+  if (startIndex == null || endIndex == null || startIndex > endIndex) {
+    throw StateError('Selected Ayah boundaries are unavailable');
+  }
+  final ayahs = await repository.getAyahRange(start, end);
+  if (ayahs.length != endIndex - startIndex + 1 ||
+      ayahs.isEmpty ||
+      ayahs.first.key != start ||
+      ayahs.last.key != end) {
+    throw StateError('Selected Ayah range is incomplete');
+  }
+  for (var index = 0; index < ayahs.length; index++) {
+    final ayah = ayahs[index];
+    if (ayah.globalIndex != startIndex + index || ayah.textUthmani.isEmpty) {
+      throw StateError('Selected Ayah range is incomplete or unordered');
+    }
+    if (index > 0 && ayahs[index - 1].key.compareTo(ayah.key) >= 0) {
+      throw StateError('Selected Ayah range is not in Quran order');
+    }
+  }
+  return ayahs;
+}
+
+String _formatCopiedAyahs(
+  List<QuranAyah> ayahs,
+  List<String> copyTexts,
+  Map<int, QuranSurah> surahs,
+) {
+  if (ayahs.length != copyTexts.length) {
+    throw ArgumentError('Ayah identities and copy text must have equal length');
+  }
+  final blocks = <String>[];
+  var offset = 0;
+  while (offset < ayahs.length) {
+    final groupStart = offset;
+    final surahNumber = ayahs[offset].key.surahNumber;
+    while (offset < ayahs.length &&
+        ayahs[offset].key.surahNumber == surahNumber) {
+      offset++;
+    }
+    final group = ayahs.sublist(groupStart, offset);
+    final surah = surahs[surahNumber];
+    if (surah == null) throw StateError('Missing Surah metadata');
+    final first = ArabicNumerals.integer(
+      group.first.key.ayahNumber,
+      groupThousands: false,
+    );
+    final last = ArabicNumerals.integer(
+      group.last.key.ayahNumber,
+      groupThousands: false,
+    );
+    final reference = first == last ? first : '$first إلى $last';
+    final passage = <String>[
+      for (var index = groupStart; index < offset; index++)
+        '${copyTexts[index]} '
+            '(${ArabicNumerals.integer(ayahs[index].key.ayahNumber, groupThousands: false)})',
+    ].join(' ');
+    blocks.add(
+      '﴿$passage﴾\n'
+      '[سورة ${surah.nameArabic}: $reference]',
+    );
+  }
+  return blocks.join('\n\n');
 }
 
 final class _QpcPageSlot {
@@ -793,6 +1376,7 @@ final class _FullScreenMushafLayout extends StatelessWidget {
           }
           return null;
         }
+
         return Semantics(
           label:
               'صفحة ${ArabicNumerals.integer(page.geometry.pageNumber, groupThousands: false)}، '
@@ -882,8 +1466,7 @@ final class _FullScreenMushafLayout extends StatelessWidget {
                   color: highlightColor,
                   transform: qpcTransform,
                   onMoveSelectionEndpoint: onMoveSelectionEndpoint,
-                  onHandlePointerActiveChanged:
-                      onHandlePointerActiveChanged,
+                  onHandlePointerActiveChanged: onHandlePointerActiveChanged,
                 ),
                 _WordSelectionHandlesOverlay(
                   geometry: page.geometry,
@@ -894,8 +1477,7 @@ final class _FullScreenMushafLayout extends StatelessWidget {
                   color: highlightColor,
                   transform: qpcTransform,
                   onMoveSelectionEndpoint: onMoveWordSelectionEndpoint,
-                  onHandlePointerActiveChanged:
-                      onHandlePointerActiveChanged,
+                  onHandlePointerActiveChanged: onHandlePointerActiveChanged,
                 ),
                 _MinimalMushafFooter(
                   surahName: page.primarySurah.nameArabic,
@@ -1219,10 +1801,7 @@ final class _SelectionHandlesOverlay extends StatelessWidget {
             : 'مقبض نهاية التحديد',
         onPointerActiveChanged: onHandlePointerActiveChanged,
         onDragPagePosition: (pagePoint) {
-          final ayah = _nearestAyah(
-            geometry,
-            transform.toCanonical(pagePoint),
-          );
+          final ayah = _nearestAyah(geometry, transform.toCanonical(pagePoint));
           if (ayah != null) onMoveSelectionEndpoint(endpoint, ayah);
         },
       ),
@@ -1733,21 +2312,17 @@ final class _SavedAnnotationPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     for (final annotation in annotations) {
+      final colorId = annotation.colorId;
+      if (colorId == null) continue;
       final paint = Paint()
-        ..color = _highlightColor(annotation.colorId).withValues(alpha: .32);
+        ..color = _highlightColor(colorId).withValues(alpha: .24);
       late final List<Rect> rects;
       if (annotation.granularity == QuranAnnotationGranularity.ayah) {
-        final anchor = annotation.ayahStart!;
-        final extent = annotation.ayahEnd!;
-        final start = anchor.compareTo(extent) <= 0 ? anchor : extent;
-        final end = anchor.compareTo(extent) <= 0 ? extent : anchor;
-        rects = <Rect>[
-          for (final region in geometry.ayahRegions)
-            if (region.key.compareTo(start) >= 0 &&
-                region.key.compareTo(end) <= 0)
-              for (final line in region.lineBounds)
-                transform.rectToScreen(line.rect),
-        ];
+        rects = qpcSavedAyahHighlightRects(
+          annotation: annotation,
+          geometry: geometry,
+          transform: transform,
+        );
       } else {
         final anchor = annotation.wordStart!;
         final extent = annotation.wordEnd!;
@@ -1777,6 +2352,29 @@ final class _SavedAnnotationPainter extends CustomPainter {
       old.annotations != annotations ||
       old.geometry != geometry ||
       old.transform != transform;
+}
+
+@visibleForTesting
+List<Rect> qpcSavedAyahHighlightRects({
+  required QuranAnnotation annotation,
+  required QpcPageGeometry geometry,
+  required QpcPageTransform transform,
+}) {
+  if (annotation.granularity != QuranAnnotationGranularity.ayah ||
+      annotation.colorId == null) {
+    return const [];
+  }
+  final anchor = annotation.ayahStart!;
+  final extent = annotation.ayahEnd!;
+  final start = anchor.compareTo(extent) <= 0 ? anchor : extent;
+  final end = anchor.compareTo(extent) <= 0 ? extent : anchor;
+  return <Rect>[
+    for (final region in geometry.ayahRegions)
+      if (region.key.compareTo(start) >= 0 &&
+          region.key.compareTo(end) <= 0)
+        for (final line in region.lineBounds)
+          transform.rectToScreen(line.rect),
+  ];
 }
 
 List<Rect> _mergeAdjacentWordRects(List<Rect> source) {
@@ -2121,11 +2719,7 @@ WordKey? _resolveWordAtCanonicalPoint(
   var closestWordCenterDistance = double.infinity;
   for (final word in closestLine!.words) {
     final rect = word.bounds.rect;
-    final horizontalDistance = _distanceToSpan(
-      point.dx,
-      rect.left,
-      rect.right,
-    );
+    final horizontalDistance = _distanceToSpan(point.dx, rect.left, rect.right);
     final centerDistance = (point.dx - rect.center.dx).abs();
     if (horizontalDistance < closestHorizontalDistance ||
         (horizontalDistance == closestHorizontalDistance &&
@@ -2150,9 +2744,15 @@ final class _MushafBottomToolbar extends StatelessWidget {
   const _MushafBottomToolbar({
     required this.mode,
     required this.saving,
+    required this.copying,
+    required this.loadingTafsir,
+    required this.loadingTranslation,
     required this.canSaveWordSelection,
     required this.onBack,
     required this.onEnterWordHighlightMode,
+    required this.onCopyAyahSelection,
+    required this.onShowTafsirSelection,
+    required this.onShowTranslationSelection,
     required this.onSaveAyahSelection,
     required this.onCancelWordHighlightMode,
     required this.onSaveWordSelection,
@@ -2160,9 +2760,15 @@ final class _MushafBottomToolbar extends StatelessWidget {
 
   final _MushafToolbarMode mode;
   final bool saving;
+  final bool copying;
+  final bool loadingTafsir;
+  final bool loadingTranslation;
   final bool canSaveWordSelection;
   final VoidCallback onBack;
   final VoidCallback onEnterWordHighlightMode;
+  final VoidCallback onCopyAyahSelection;
+  final VoidCallback onShowTafsirSelection;
+  final VoidCallback onShowTranslationSelection;
   final VoidCallback onSaveAyahSelection;
   final VoidCallback onCancelWordHighlightMode;
   final VoidCallback onSaveWordSelection;
@@ -2173,9 +2779,7 @@ final class _MushafBottomToolbar extends StatelessWidget {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final surface = dark ? colors.surfaceElevated : colors.primary;
     final foreground = dark ? colors.primary : colors.onPrimary;
-    final mutedForeground = dark
-        ? colors.textSecondary
-        : colors.onPrimaryMuted;
+    final mutedForeground = dark ? colors.textSecondary : colors.onPrimaryMuted;
     final border = dark ? colors.outline : colors.accent;
     return SafeArea(
       top: false,
@@ -2236,25 +2840,65 @@ final class _MushafBottomToolbar extends StatelessWidget {
                               ),
                             ],
                           ),
-                          _MushafToolbarMode.ayahSelection => Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _MushafToolbarModeLabel(
-                                icon: Icons.format_quote_rounded,
-                                label: 'تحديد آيات',
-                                color: mutedForeground,
-                              ),
-                              _MushafToolbarAction(
-                                icon: Icons.format_color_fill_outlined,
-                                label: 'تمييز',
-                                foreground: foreground,
-                                mutedForeground: mutedForeground,
-                                loading: saving,
-                                onPressed: saving
-                                    ? null
-                                    : onSaveAyahSelection,
-                              ),
-                            ],
+                          _MushafToolbarMode.ayahSelection => LayoutBuilder(
+                            builder: (context, constraints) {
+                              final busy =
+                                  saving ||
+                                  copying ||
+                                  loadingTafsir ||
+                                  loadingTranslation;
+                              return Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (constraints.maxWidth >= 410)
+                                    _MushafToolbarModeLabel(
+                                      icon: Icons.format_quote_rounded,
+                                      label: 'تحديد آيات',
+                                      color: mutedForeground,
+                                    ),
+                                  _MushafToolbarAction(
+                                    icon: Icons.copy_rounded,
+                                    label: 'نسخ',
+                                    foreground: foreground,
+                                    mutedForeground: mutedForeground,
+                                    loading: copying,
+                                    onPressed: busy
+                                        ? null
+                                        : onCopyAyahSelection,
+                                  ),
+                                  _MushafToolbarAction(
+                                    icon: Icons.auto_stories_outlined,
+                                    label: 'تفسير',
+                                    foreground: foreground,
+                                    mutedForeground: mutedForeground,
+                                    loading: loadingTafsir,
+                                    onPressed: busy
+                                        ? null
+                                        : onShowTafsirSelection,
+                                  ),
+                                  _MushafToolbarAction(
+                                    icon: Icons.translate_rounded,
+                                    label: 'ترجمة',
+                                    foreground: foreground,
+                                    mutedForeground: mutedForeground,
+                                    loading: loadingTranslation,
+                                    onPressed: busy
+                                        ? null
+                                        : onShowTranslationSelection,
+                                  ),
+                                  _MushafToolbarAction(
+                                    icon: Icons.edit_note_rounded,
+                                    label: 'ملاحظة وتمييز',
+                                    foreground: foreground,
+                                    mutedForeground: mutedForeground,
+                                    loading: saving,
+                                    onPressed: busy
+                                        ? null
+                                        : onSaveAyahSelection,
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                           _MushafToolbarMode.wordHighlight => Row(
                             mainAxisSize: MainAxisSize.min,
@@ -2331,10 +2975,7 @@ final class _MushafToolbarAction extends StatelessWidget {
     icon: loading
         ? SizedBox.square(
             dimension: 18,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: foreground,
-            ),
+            child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
           )
         : Icon(icon, size: 20),
     label: Text(label, maxLines: 1, overflow: TextOverflow.fade),
@@ -2395,14 +3036,14 @@ Future<_AnnotationEdit?> _showAnnotationEditor(
   QuranHighlightColorId initialColor = QuranHighlightColorId.yellow,
   String? initialComment,
 }) => showModalBottomSheet<_AnnotationEdit>(
-    context: context,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (context) => _AnnotationEditorSheet(
-      initialColor: initialColor,
-      initialComment: initialComment,
-    ),
-  );
+  context: context,
+  isScrollControlled: true,
+  showDragHandle: true,
+  builder: (context) => _AnnotationEditorSheet(
+    initialColor: initialColor,
+    initialComment: initialComment,
+  ),
+);
 
 final class _AnnotationEditorSheet extends StatefulWidget {
   const _AnnotationEditorSheet({
@@ -2414,8 +3055,7 @@ final class _AnnotationEditorSheet extends StatefulWidget {
   final String? initialComment;
 
   @override
-  State<_AnnotationEditorSheet> createState() =>
-      _AnnotationEditorSheetState();
+  State<_AnnotationEditorSheet> createState() => _AnnotationEditorSheetState();
 }
 
 final class _AnnotationEditorSheetState extends State<_AnnotationEditorSheet> {
@@ -2457,10 +3097,7 @@ final class _AnnotationEditorSheetState extends State<_AnnotationEditorSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'حفظ التمييز',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
+          Text('حفظ التمييز', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 16),
           const Text('اللون'),
           const SizedBox(height: 8),

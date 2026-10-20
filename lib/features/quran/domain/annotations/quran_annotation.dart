@@ -42,8 +42,9 @@ final class QuranAnnotation {
         'Unsupported Quran annotation granularity',
       ),
     );
-    final colorId = QuranHighlightColorId.tryParse(json['color_id']);
-    if (colorId == null) {
+    final rawColorId = json['color_id'];
+    final colorId = QuranHighlightColorId.tryParse(rawColorId);
+    if (rawColorId != null && colorId == null) {
       throw const FormatException('Unsupported Quran annotation color');
     }
     final id = json['id'];
@@ -62,7 +63,8 @@ final class QuranAnnotation {
         endIdentity is! String ||
         (comment != null && comment is! String) ||
         createdAt == null ||
-        lastModifiedAt == null) {
+        lastModifiedAt == null ||
+        (colorId == null && (comment is! String || comment.trim().isEmpty))) {
       throw const FormatException('Malformed Quran annotation');
     }
     switch (granularity) {
@@ -91,7 +93,7 @@ final class QuranAnnotation {
   final QuranAnnotationGranularity granularity;
   final String startIdentity;
   final String endIdentity;
-  final QuranHighlightColorId colorId;
+  final QuranHighlightColorId? colorId;
   final String? comment;
   final DateTime createdAt;
   final DateTime lastModifiedAt;
@@ -111,6 +113,7 @@ final class QuranAnnotation {
 
   QuranAnnotation copyWith({
     QuranHighlightColorId? colorId,
+    bool clearColor = false,
     String? comment,
     bool clearComment = false,
     DateTime? lastModifiedAt,
@@ -120,7 +123,7 @@ final class QuranAnnotation {
     granularity: granularity,
     startIdentity: startIdentity,
     endIdentity: endIdentity,
-    colorId: colorId ?? this.colorId,
+    colorId: clearColor ? null : (colorId ?? this.colorId),
     comment: clearComment ? null : (comment ?? this.comment),
     createdAt: createdAt,
     lastModifiedAt: lastModifiedAt ?? this.lastModifiedAt,
@@ -132,11 +135,15 @@ final class QuranAnnotation {
     'granularity': granularity.name,
     'start_identity': startIdentity,
     'end_identity': endIdentity,
-    'color_id': colorId.name,
+    if (colorId != null) 'color_id': colorId!.name,
     if (comment != null) 'comment': comment,
     'created_at': createdAt.toUtc().toIso8601String(),
     'last_modified_at': lastModifiedAt.toUtc().toIso8601String(),
   };
+
+  bool get hasHighlight => colorId != null;
+  bool get hasNote => comment?.trim().isNotEmpty ?? false;
+  bool get isMeaningful => hasHighlight || hasNote;
 
   bool containsAyah(AyahKey key) {
     final start = ayahStart;

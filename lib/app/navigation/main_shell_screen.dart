@@ -252,7 +252,7 @@ class _MainShellScreenState extends State<MainShellScreen>
         vibrationEnabled: widget.adhkarVibrationEnabled,
         soundEnabled: widget.adhkarSoundEnabled,
       ),
-      kDebugMode
+      !kReleaseMode
           ? const DevResearchQuranEntry()
           : const QuranIndexScreen(),
       const AppPlaceholderScreen(

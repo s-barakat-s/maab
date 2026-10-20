@@ -15,13 +15,18 @@ abstract interface class QpcV4TajweedPackSource {
   Future<QpcPreparedPage> loadPage(int pageNumber);
 }
 
+/// Geometry-only access used by semantic artwork consumers that must locate an
+/// Ayah without decoding unrelated full-page rasters.
+abstract interface class QpcV4TajweedGeometrySource
+    implements QpcV4TajweedPackSource {
+  Future<QpcPageGeometry> loadPageGeometry(int pageNumber);
+}
+
 /// RESEARCH ONLY — QPC content provenance remains unapproved for production.
-final class DevQpcV4TajweedPackSource implements QpcV4TajweedPackSource {
-  DevQpcV4TajweedPackSource({
-    AssetBundle? assetBundle,
-    Directory? projectRoot,
-  }) : _bundle = assetBundle ?? rootBundle,
-       _projectRoot = projectRoot ?? Directory.current;
+final class DevQpcV4TajweedPackSource implements QpcV4TajweedGeometrySource {
+  DevQpcV4TajweedPackSource({AssetBundle? assetBundle, Directory? projectRoot})
+    : _bundle = assetBundle ?? rootBundle,
+      _projectRoot = projectRoot ?? Directory.current;
 
   static const _assetRoot = 'quran_research/qpc_v4_tajweed_pack';
   static const _surahCatalogAsset =
@@ -40,7 +45,7 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedPackSource {
 
   @override
   Future<QpcV4TajweedManifest> loadManifest() {
-    _requireResearchDebug();
+    _requireResearchBuild();
     final cached = _manifest;
     if (cached != null) return Future.value(cached);
     final loading = _manifestLoad;
@@ -107,6 +112,20 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedPackSource {
     );
   }
 
+  @override
+  Future<QpcPageGeometry> loadPageGeometry(int pageNumber) async {
+    final runtimeManifest = await loadManifest();
+    if (pageNumber < 1 || pageNumber > runtimeManifest.pageCount) {
+      throw RangeError.range(
+        pageNumber,
+        1,
+        runtimeManifest.pageCount,
+        'pageNumber',
+      );
+    }
+    return _loadGeometry(pageNumber, runtimeManifest);
+  }
+
   Future<QpcPageGeometry> _loadGeometry(
     int pageNumber,
     QpcV4TajweedManifest manifest,
@@ -158,7 +177,6 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedPackSource {
     return geometry;
   }
 
-
   Future<ui.Image> _decodePageImage(
     Uint8List bytes,
     double expectedWidth,
@@ -181,8 +199,7 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedPackSource {
     }
   }
 
-  Future<Map<int, QuranSurah>> _loadSurahs() =>
-      _surahs ??= _readSurahCatalog();
+  Future<Map<int, QuranSurah>> _loadSurahs() => _surahs ??= _readSurahCatalog();
 
   Future<Map<int, QuranSurah>> _readSurahCatalog() async {
     final decoded = jsonDecode(await _bundle.loadString(_surahCatalogAsset));
@@ -211,7 +228,7 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedPackSource {
   }
 
   Future<Uint8List> _loadPack(String relativePath) async {
-    _requireResearchDebug();
+    _requireResearchBuild();
     if (_usesAndroidAssets) {
       final data = await _bundle.load('$_assetRoot/$relativePath');
       return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
@@ -230,9 +247,11 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedPackSource {
     return file.readAsBytes();
   }
 
-  void _requireResearchDebug() {
-    if (!kDebugMode) {
-      throw StateError('Research-only QPC runtime is disabled outside debug');
+  void _requireResearchBuild() {
+    if (kReleaseMode) {
+      throw StateError(
+        'Research-only QPC runtime is disabled in release builds',
+      );
     }
   }
 }

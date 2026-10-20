@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/mushaf/dev_research_qpc_v4_runtime.dart';
@@ -23,6 +25,10 @@ class _DevResearchQuranEntryState extends State<DevResearchQuranEntry> {
 
   Future<DevResearchQpcV4Runtime> _open() async {
     final runtime = await DevResearchQpcV4Runtime.open();
+    if (!mounted) {
+      await runtime.close();
+      throw StateError('Research Quran runtime closed before attachment');
+    }
     _openedRuntime = runtime;
     return runtime;
   }
@@ -36,7 +42,9 @@ class _DevResearchQuranEntryState extends State<DevResearchQuranEntry> {
 
   @override
   void dispose() {
-    _openedRuntime?.close();
+    final runtime = _openedRuntime;
+    _openedRuntime = null;
+    if (runtime != null) unawaited(runtime.close());
     super.dispose();
   }
 
@@ -52,6 +60,10 @@ class _DevResearchQuranEntryState extends State<DevResearchQuranEntry> {
       }
       final runtime = snapshot.requireData;
       return QuranIndexScreen(
+        quranRepository: runtime.repository,
+        copyTextProvider: runtime.copyTextProvider,
+        tafsirProvider: runtime.tafsirProvider,
+        translationController: runtime.translationController,
         qpcPackSource: runtime.source,
         qpcPackManifest: runtime.manifest,
       );

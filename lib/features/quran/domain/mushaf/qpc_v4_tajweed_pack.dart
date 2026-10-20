@@ -308,6 +308,7 @@ final class QpcPageGeometry {
   }
 
   AyahKey get firstAyah => wordRegions.first.key.ayahKey;
+  AyahKey get lastAyah => wordRegions.last.key.ayahKey;
   List<QpcVisualOnlyRegion> get surahHeadings => visualOnlyRegions
       .where((region) => region.isSurahHeading)
       .toList(growable: false);

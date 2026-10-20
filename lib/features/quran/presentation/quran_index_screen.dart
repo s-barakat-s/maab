@@ -3,6 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/mushaf/qpc_v4_tajweed_pack_source.dart';
+import 'package:tasbeh/features/quran/application/tafsir/quran_tafsir_provider.dart';
+import 'package:tasbeh/features/quran/application/text/quran_copy_text_provider.dart';
+import 'package:tasbeh/features/quran/application/translation/quran_translation_controller.dart';
+import 'package:tasbeh/features/quran/data/annotations/quran_annotation_store.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/mushaf/mushaf_models.dart';
@@ -11,6 +15,7 @@ import 'package:tasbeh/features/quran/domain/navigation/quran_navigation.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
 import 'package:tasbeh/features/quran/domain/search/quran_search.dart';
 import 'package:tasbeh/features/quran/presentation/quran_reader_screen.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reflections_screen.dart';
 import 'package:tasbeh/features/quran/presentation/quran_routes.dart';
 import 'package:tasbeh/features/quran/presentation/quran_search_screen.dart';
 import 'package:tasbeh/shared/widgets/app_glass_surface.dart';
@@ -20,13 +25,15 @@ final class QuranIndexScreen extends StatefulWidget {
     this.navigation,
     this.searchRepository,
     this.quranRepository,
+    this.copyTextProvider,
+    this.tafsirProvider,
+    this.translationController,
     this.qpcPackSource,
     this.qpcPackManifest,
+    this.annotationStore,
     super.key,
   }) : assert(
-         (navigation == null &&
-                 searchRepository == null &&
-                 quranRepository == null) ||
+         (navigation == null && searchRepository == null) ||
              (navigation != null &&
                  searchRepository != null &&
                  quranRepository != null),
@@ -35,12 +42,15 @@ final class QuranIndexScreen extends StatefulWidget {
   final QuranNavigation? navigation;
   final QuranSearchRepository? searchRepository;
   final QuranRepository? quranRepository;
+  final QuranCopyTextProvider? copyTextProvider;
+  final QuranTafsirProvider? tafsirProvider;
+  final QuranTranslationController? translationController;
   final QpcV4TajweedPackSource? qpcPackSource;
   final QpcV4TajweedManifest? qpcPackManifest;
+  final QuranAnnotationStore? annotationStore;
 
   bool get hasCanonicalIndex => navigation != null;
-  bool get hasPaperMushaf =>
-      qpcPackSource != null && qpcPackManifest != null;
+  bool get hasPaperMushaf => qpcPackSource != null && qpcPackManifest != null;
 
   @override
   State<QuranIndexScreen> createState() => _QuranIndexScreenState();
@@ -48,10 +58,12 @@ final class QuranIndexScreen extends StatefulWidget {
 
 class _QuranIndexScreenState extends State<QuranIndexScreen> {
   Future<_QuranIndexData>? _data;
+  late final QuranAnnotationStore _annotationStore;
 
   @override
   void initState() {
     super.initState();
+    _annotationStore = widget.annotationStore ?? QuranAnnotationStore();
     if (widget.hasCanonicalIndex) _data = _loadIndex();
   }
 
@@ -100,6 +112,9 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
           target: target,
           qpcPackSource: widget.qpcPackSource,
           qpcPackManifest: widget.qpcPackManifest,
+          copyTextProvider: widget.copyTextProvider,
+          tafsirProvider: widget.tafsirProvider,
+          translationController: widget.translationController,
           initialMode: !widget.hasPaperMushaf
               ? QuranReadingMode.text
               : QuranReadingMode.paper,
@@ -118,7 +133,10 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
     if (target != null) await _openTarget(target);
   }
 
-  Future<void> _openPaperPage(int pageNumber) async {
+  Future<void> _openPaperPage(
+    int pageNumber, {
+    AyahKey? selectedAyah,
+  }) async {
     if (widget.qpcPackSource != null && widget.qpcPackManifest != null) {
       await Navigator.of(context).push<void>(
         quranFadeRoute(
@@ -126,12 +144,65 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
             source: widget.qpcPackSource!,
             manifest: widget.qpcPackManifest!,
             initialPageNumber: pageNumber,
+            initialAyahKey: selectedAyah,
+            repository: widget.quranRepository,
+            copyTextProvider: widget.copyTextProvider,
+            tafsirProvider: widget.tafsirProvider,
+            translationController: widget.translationController,
           ),
         ),
       );
       return;
     }
     throw StateError('QPC V4 Tajweed pack is unavailable');
+  }
+
+  Future<void> _openReflections() async {
+    final repository = widget.quranRepository;
+    if (repository == null) return;
+    final key = await Navigator.of(context).push<AyahKey>(
+      quranFadeRoute(
+        (_) => QuranReflectionsScreen(
+          repository: repository,
+          store: _annotationStore,
+        ),
+      ),
+    );
+    if (key == null || !mounted) return;
+    final navigation = widget.navigation;
+    if (navigation != null) {
+      await _openTarget(await navigation.resolveAyah(key));
+      return;
+    }
+    final page = await _findPaperPage(key);
+    if (!mounted) return;
+    if (page == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذر تحديد موضع الآية في المصحف.')),
+      );
+      return;
+    }
+    await _openPaperPage(page, selectedAyah: key);
+  }
+
+  Future<int?> _findPaperPage(AyahKey key) async {
+    final source = widget.qpcPackSource;
+    final manifest = widget.qpcPackManifest;
+    if (source is! QpcV4TajweedGeometrySource || manifest == null) return null;
+    var low = 1;
+    var high = manifest.pageCount;
+    while (low <= high) {
+      final middle = (low + high) ~/ 2;
+      final geometry = await source.loadPageGeometry(middle);
+      if (key.compareTo(geometry.firstAyah) < 0) {
+        high = middle - 1;
+      } else if (key.compareTo(geometry.lastAyah) > 0) {
+        low = middle + 1;
+      } else {
+        return middle;
+      }
+    }
+    return null;
   }
 
   @override
@@ -141,6 +212,9 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
         return _PaperOnlyQuranView(
           pageCount: widget.qpcPackManifest!.pageCount,
           onOpenPage: _openPaperPage,
+          onOpenReflections: widget.quranRepository == null
+              ? null
+              : _openReflections,
         );
       }
       return const _QuranUnavailableView();
@@ -159,6 +233,11 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
             ),
           ),
           actions: [
+            IconButton(
+              tooltip: 'تأملاتي',
+              onPressed: _openReflections,
+              icon: const Icon(Icons.edit_note_rounded),
+            ),
             IconButton(
               tooltip: 'انتقال إلى صفحة أو آية',
               onPressed: _openJump,
@@ -237,10 +316,12 @@ final class _PaperOnlyQuranView extends StatefulWidget {
   const _PaperOnlyQuranView({
     required this.pageCount,
     required this.onOpenPage,
+    required this.onOpenReflections,
   });
 
   final int pageCount;
   final ValueChanged<int> onOpenPage;
+  final VoidCallback? onOpenReflections;
 
   @override
   State<_PaperOnlyQuranView> createState() => _PaperOnlyQuranViewState();
@@ -280,6 +361,15 @@ class _PaperOnlyQuranViewState extends State<_PaperOnlyQuranView> {
             fontWeight: FontWeight.w700,
           ),
         ),
+        actions: [
+          if (widget.onOpenReflections != null)
+            IconButton(
+              tooltip: 'تأملاتي',
+              onPressed: widget.onOpenReflections,
+              icon: const Icon(Icons.edit_note_rounded),
+            ),
+          const SizedBox(width: 8),
+        ],
       ),
       body: Center(
         child: SingleChildScrollView(

@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/mushaf/qpc_v4_tajweed_pack_source.dart';
+import 'package:tasbeh/features/quran/application/text/quran_copy_text_provider.dart';
+import 'package:tasbeh/features/quran/application/tafsir/quran_tafsir_provider.dart';
+import 'package:tasbeh/features/quran/application/translation/quran_translation_controller.dart';
 import 'package:tasbeh/features/quran/application/text/quran_text_mode_controller.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
-import 'package:tasbeh/features/quran/domain/mushaf/mushaf_models.dart';
 import 'package:tasbeh/features/quran/domain/mushaf/qpc_v4_tajweed_pack.dart';
 import 'package:tasbeh/features/quran/domain/navigation/quran_navigation.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
@@ -19,12 +21,22 @@ final class QpcV4QuranPaperReaderScreen extends StatelessWidget {
     required this.source,
     required this.manifest,
     required this.initialPageNumber,
+    this.initialAyahKey,
+    this.repository,
+    this.copyTextProvider,
+    this.tafsirProvider,
+    this.translationController,
     super.key,
   });
 
   final QpcV4TajweedPackSource source;
   final QpcV4TajweedManifest manifest;
   final int initialPageNumber;
+  final AyahKey? initialAyahKey;
+  final QuranRepository? repository;
+  final QuranCopyTextProvider? copyTextProvider;
+  final QuranTafsirProvider? tafsirProvider;
+  final QuranTranslationController? translationController;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -32,6 +44,11 @@ final class QpcV4QuranPaperReaderScreen extends StatelessWidget {
       source: source,
       manifest: manifest,
       initialPageNumber: initialPageNumber,
+      initialAyahKey: initialAyahKey,
+      repository: repository,
+      copyTextProvider: copyTextProvider,
+      tafsirProvider: tafsirProvider,
+      translationController: translationController,
     ),
   );
 }
@@ -42,6 +59,9 @@ final class QuranReaderScreen extends StatefulWidget {
     required this.target,
     this.qpcPackSource,
     this.qpcPackManifest,
+    this.copyTextProvider,
+    this.tafsirProvider,
+    this.translationController,
     this.initialMode = QuranReadingMode.text,
     super.key,
   });
@@ -50,6 +70,9 @@ final class QuranReaderScreen extends StatefulWidget {
   final QuranNavigationTarget target;
   final QpcV4TajweedPackSource? qpcPackSource;
   final QpcV4TajweedManifest? qpcPackManifest;
+  final QuranCopyTextProvider? copyTextProvider;
+  final QuranTafsirProvider? tafsirProvider;
+  final QuranTranslationController? translationController;
   final QuranReadingMode initialMode;
 
   @override
@@ -87,6 +110,10 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
           source: widget.qpcPackSource!,
           manifest: widget.qpcPackManifest!,
           initialPageNumber: widget.target.pageKey.pageNumber,
+          repository: widget.repository,
+          copyTextProvider: widget.copyTextProvider,
+          tafsirProvider: widget.tafsirProvider,
+          translationController: widget.translationController,
         ),
       );
     }
@@ -144,6 +171,10 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                             source: widget.qpcPackSource!,
                             manifest: widget.qpcPackManifest!,
                             initialPageNumber: widget.target.pageKey.pageNumber,
+                            repository: widget.repository,
+                            copyTextProvider: widget.copyTextProvider,
+                            tafsirProvider: widget.tafsirProvider,
+                            translationController: widget.translationController,
                           )
                         : _PaperPendingView(target: widget.target)
                   : _TextModeView(controller: _textMode),
