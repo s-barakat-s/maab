@@ -10,6 +10,8 @@ class AppPreferences {
     this.adhkarVibrationEnabled = true,
     this.adhkarSoundEnabled = true,
     this.readerMode = WirdReaderMode.focus,
+    this.quranAutoFollowEnabled = true,
+    this.quranLiveTranslationVisible = false,
   });
 
   final ThemeMode themeMode;
@@ -17,6 +19,8 @@ class AppPreferences {
   final bool adhkarVibrationEnabled;
   final bool adhkarSoundEnabled;
   final WirdReaderMode readerMode;
+  final bool quranAutoFollowEnabled;
+  final bool quranLiveTranslationVisible;
 
   bool get isDarkMode => themeMode == ThemeMode.dark;
 
@@ -26,6 +30,8 @@ class AppPreferences {
     bool? adhkarVibrationEnabled,
     bool? adhkarSoundEnabled,
     WirdReaderMode? readerMode,
+    bool? quranAutoFollowEnabled,
+    bool? quranLiveTranslationVisible,
   }) => AppPreferences(
     themeMode: themeMode ?? this.themeMode,
     palette: palette ?? this.palette,
@@ -33,5 +39,9 @@ class AppPreferences {
         adhkarVibrationEnabled ?? this.adhkarVibrationEnabled,
     adhkarSoundEnabled: adhkarSoundEnabled ?? this.adhkarSoundEnabled,
     readerMode: readerMode ?? this.readerMode,
+    quranAutoFollowEnabled:
+        quranAutoFollowEnabled ?? this.quranAutoFollowEnabled,
+    quranLiveTranslationVisible:
+        quranLiveTranslationVisible ?? this.quranLiveTranslationVisible,
   );
 }

@@ -1,4 +1,2 @@
-include: package:flutter_lints/flutter.yaml
-
-# Additional information about this file can be found at
-# https://dart.dev/guides/language/analysis-options
+# This vendored package is analyzed from the app workspace, so it must not
+# depend on a separate package-local flutter_lints resolution.

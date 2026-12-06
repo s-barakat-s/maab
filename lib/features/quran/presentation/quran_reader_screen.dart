@@ -1,20 +1,33 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/mushaf/qpc_v4_tajweed_pack_source.dart';
+import 'package:tasbeh/features/quran/application/quran_build_mode.dart';
 import 'package:tasbeh/features/quran/application/text/quran_copy_text_provider.dart';
 import 'package:tasbeh/features/quran/application/tafsir/quran_tafsir_provider.dart';
 import 'package:tasbeh/features/quran/application/translation/quran_translation_controller.dart';
 import 'package:tasbeh/features/quran/application/text/quran_text_mode_controller.dart';
+import 'package:tasbeh/features/quran/audio/application/quran_audio_runtime.dart';
+import 'package:tasbeh/features/quran/audio/application/quran_playback_request.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/mushaf/qpc_v4_tajweed_pack.dart';
 import 'package:tasbeh/features/quran/domain/navigation/quran_navigation.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
+import 'package:tasbeh/features/quran/data/annotations/quran_annotation_store.dart';
 import 'package:tasbeh/features/quran/presentation/qpc_v4_tajweed_reader.dart';
+import 'package:tasbeh/features/quran/presentation/quran_listening_sheets.dart';
 import 'package:tasbeh/shared/widgets/app_glass_surface.dart';
 
 enum QuranReadingMode { paper, text }
+
+bool quranPrototypeAudioEnabled({
+  required bool isReleaseMode,
+  bool privateQuranQa = false,
+}) => !isReleaseMode || privateQuranQa;
 
 final class QpcV4QuranPaperReaderScreen extends StatelessWidget {
   const QpcV4QuranPaperReaderScreen({
@@ -22,10 +35,17 @@ final class QpcV4QuranPaperReaderScreen extends StatelessWidget {
     required this.manifest,
     required this.initialPageNumber,
     this.initialAyahKey,
+    this.activeReferenceId,
     this.repository,
     this.copyTextProvider,
     this.tafsirProvider,
     this.translationController,
+    this.audioAction,
+    this.annotationStore,
+    this.trackReadingProgress = true,
+    this.onOpenIndex,
+    this.onOpenSearch,
+    this.onRequestQuickJump,
     super.key,
   });
 
@@ -33,24 +53,47 @@ final class QpcV4QuranPaperReaderScreen extends StatelessWidget {
   final QpcV4TajweedManifest manifest;
   final int initialPageNumber;
   final AyahKey? initialAyahKey;
+  final String? activeReferenceId;
   final QuranRepository? repository;
   final QuranCopyTextProvider? copyTextProvider;
   final QuranTafsirProvider? tafsirProvider;
   final QuranTranslationController? translationController;
+  final QuranAyahAudioAction? audioAction;
+  final QuranAnnotationStore? annotationStore;
+  final bool trackReadingProgress;
+  final VoidCallback? onOpenIndex;
+  final VoidCallback? onOpenSearch;
+  final Future<QuranNavigationTarget?> Function()? onRequestQuickJump;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: QpcV4TajweedReader(
-      source: source,
-      manifest: manifest,
-      initialPageNumber: initialPageNumber,
-      initialAyahKey: initialAyahKey,
-      repository: repository,
-      copyTextProvider: copyTextProvider,
-      tafsirProvider: tafsirProvider,
-      translationController: translationController,
-    ),
-  );
+  Widget build(BuildContext context) {
+    final resolvedAudioAction =
+        quranPrototypeAudioEnabled(
+          isReleaseMode: kReleaseMode,
+          privateQuranQa: isPrivateQuranQaBuild,
+        )
+        ? audioAction ?? QuranAudioRuntime.instance
+        : null;
+    return Scaffold(
+      body: QpcV4TajweedReader(
+        source: source,
+        manifest: manifest,
+        initialPageNumber: initialPageNumber,
+        initialAyahKey: initialAyahKey,
+        activeReferenceId: activeReferenceId,
+        repository: repository,
+        copyTextProvider: copyTextProvider,
+        tafsirProvider: tafsirProvider,
+        translationController: translationController,
+        audioAction: resolvedAudioAction,
+        annotationStore: annotationStore,
+        trackReadingProgress: trackReadingProgress,
+        onOpenIndex: onOpenIndex,
+        onOpenSearch: onOpenSearch,
+        onRequestQuickJump: onRequestQuickJump,
+      ),
+    );
+  }
 }
 
 final class QuranReaderScreen extends StatefulWidget {
@@ -62,7 +105,14 @@ final class QuranReaderScreen extends StatefulWidget {
     this.copyTextProvider,
     this.tafsirProvider,
     this.translationController,
+    this.audioAction,
+    this.annotationStore,
+    this.activeReferenceId,
+    this.trackReadingProgress = true,
     this.initialMode = QuranReadingMode.text,
+    this.onOpenIndex,
+    this.onOpenSearch,
+    this.onRequestQuickJump,
     super.key,
   });
 
@@ -73,7 +123,14 @@ final class QuranReaderScreen extends StatefulWidget {
   final QuranCopyTextProvider? copyTextProvider;
   final QuranTafsirProvider? tafsirProvider;
   final QuranTranslationController? translationController;
+  final QuranAyahAudioAction? audioAction;
+  final QuranAnnotationStore? annotationStore;
+  final String? activeReferenceId;
+  final bool trackReadingProgress;
   final QuranReadingMode initialMode;
+  final VoidCallback? onOpenIndex;
+  final VoidCallback? onOpenSearch;
+  final Future<QuranNavigationTarget?> Function()? onRequestQuickJump;
 
   @override
   State<QuranReaderScreen> createState() => _QuranReaderScreenState();
@@ -81,12 +138,20 @@ final class QuranReaderScreen extends StatefulWidget {
 
 class _QuranReaderScreenState extends State<QuranReaderScreen> {
   late final QuranTextModeController _textMode;
+  late final QuranAyahAudioAction? _audioAction;
   late QuranReadingMode _mode;
 
   @override
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _audioAction =
+        quranPrototypeAudioEnabled(
+          isReleaseMode: kReleaseMode,
+          privateQuranQa: isPrivateQuranQaBuild,
+        )
+        ? widget.audioAction ?? QuranAudioRuntime.instance
+        : null;
     _textMode = QuranTextModeController(widget.repository)
       ..loadSurah(
         widget.target.ayahKey.surahNumber,
@@ -110,10 +175,18 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
           source: widget.qpcPackSource!,
           manifest: widget.qpcPackManifest!,
           initialPageNumber: widget.target.pageKey.pageNumber,
+          initialAyahKey: widget.target.ayahKey,
           repository: widget.repository,
           copyTextProvider: widget.copyTextProvider,
           tafsirProvider: widget.tafsirProvider,
           translationController: widget.translationController,
+          audioAction: _audioAction,
+          annotationStore: widget.annotationStore,
+          activeReferenceId: widget.activeReferenceId,
+          trackReadingProgress: widget.trackReadingProgress,
+          onOpenIndex: widget.onOpenIndex,
+          onOpenSearch: widget.onOpenSearch,
+          onRequestQuickJump: widget.onRequestQuickJump,
         ),
       );
     }
@@ -171,13 +244,24 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                             source: widget.qpcPackSource!,
                             manifest: widget.qpcPackManifest!,
                             initialPageNumber: widget.target.pageKey.pageNumber,
+                            initialAyahKey: widget.target.ayahKey,
                             repository: widget.repository,
                             copyTextProvider: widget.copyTextProvider,
                             tafsirProvider: widget.tafsirProvider,
                             translationController: widget.translationController,
+                            audioAction: _audioAction,
+                            annotationStore: widget.annotationStore,
+                            trackReadingProgress: widget.trackReadingProgress,
+                            onOpenIndex: widget.onOpenIndex,
+                            onOpenSearch: widget.onOpenSearch,
+                            onRequestQuickJump: widget.onRequestQuickJump,
                           )
                         : _PaperPendingView(target: widget.target)
-                  : _TextModeView(controller: _textMode),
+                  : _TextModeView(
+                      controller: _textMode,
+                      repository: widget.repository,
+                      audioAction: _audioAction,
+                    ),
             ),
           ],
         ),
@@ -250,13 +334,19 @@ final class _PaperPendingView extends StatelessWidget {
 }
 
 final class _TextModeView extends StatelessWidget {
-  const _TextModeView({required this.controller});
+  const _TextModeView({
+    required this.controller,
+    required this.repository,
+    required this.audioAction,
+  });
 
   final QuranTextModeController controller;
+  final QuranRepository repository;
+  final QuranAyahAudioAction? audioAction;
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-    animation: controller,
+    animation: Listenable.merge([controller, ?audioAction]),
     builder: (context, _) {
       if (controller.isLoading) {
         return const Center(child: CircularProgressIndicator());
@@ -291,6 +381,8 @@ final class _TextModeView extends StatelessWidget {
                     controller.selectedAyah ==
                     controller.ayahs[targetIndex - index - 1].key,
                 onSelected: controller.selectAyah,
+                repository: repository,
+                audioAction: audioAction,
               ),
             ),
           SliverList.builder(
@@ -302,6 +394,8 @@ final class _TextModeView extends StatelessWidget {
                   controller.selectedAyah ==
                   controller.ayahs[targetIndex + index].key,
               onSelected: controller.selectAyah,
+              repository: repository,
+              audioAction: audioAction,
             ),
           ),
           const SliverPadding(padding: EdgeInsets.only(bottom: 32)),
@@ -316,11 +410,15 @@ final class _AyahTile extends StatelessWidget {
     required this.ayah,
     required this.selected,
     required this.onSelected,
+    required this.repository,
+    required this.audioAction,
   });
 
   final QuranAyah ayah;
   final bool selected;
   final ValueChanged<AyahKey> onSelected;
+  final QuranRepository repository;
+  final QuranAyahAudioAction? audioAction;
 
   @override
   Widget build(BuildContext context) {
@@ -387,12 +485,91 @@ final class _AyahTile extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (selected && audioAction != null) ...[
+                    const SizedBox(height: 12),
+                    Divider(color: colors.outline),
+                    const SizedBox(height: 4),
+                    _AyahAudioAction(
+                      ayahKey: ayah.key,
+                      repository: repository,
+                      action: audioAction!,
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+final class _AyahAudioAction extends StatelessWidget {
+  const _AyahAudioAction({
+    required this.ayahKey,
+    required this.repository,
+    required this.action,
+  });
+
+  final AyahKey ayahKey;
+  final QuranRepository repository;
+  final QuranAyahAudioAction action;
+
+  Future<void> _listen(BuildContext context) async {
+    await prepareConsentAndPlayQuran(
+      context,
+      action: action,
+      repository: repository,
+      choice: QuranListeningChoice(
+        label: 'الآية المحددة',
+        request: QuranPlaybackRequest.singleAyah(ayahKey),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isLoading = action.loadingAyah == ayahKey;
+    final error = action.errorAyah == ayahKey ? action.errorMessage : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: ValueKey('quran-listen-${ayahKey.serialize()}'),
+            onPressed: isLoading ? null : () => unawaited(_listen(context)),
+            icon: isLoading
+                ? const SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.play_arrow_rounded),
+            label: Text(isLoading ? 'جارٍ تحميل التلاوة…' : 'استماع'),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              textStyle: const TextStyle(
+                fontFamily: AppFonts.thmanyahSans,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ),
+        if (error != null) ...[
+          const SizedBox(height: 4),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              error,
+              style: TextStyle(
+                fontFamily: AppFonts.thmanyahSans,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+        ],
+      ],
     );
   }
 }

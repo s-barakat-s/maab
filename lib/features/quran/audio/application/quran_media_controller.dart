@@ -1,0 +1,614 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:tasbeh/app/audio/application_media_controller.dart';
+import 'package:tasbeh/app/audio/application_media_player.dart';
+import 'package:tasbeh/features/quran/audio/application/quran_playback_request.dart';
+import 'package:tasbeh/features/quran/audio/application/quran_repeat_state.dart';
+import 'package:tasbeh/features/quran/audio/application/quran_response_delay.dart';
+import 'package:tasbeh/features/quran/audio/domain/quran_audio_recording.dart';
+import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
+
+typedef QuranAudioItemLoader =
+    Future<CachedQuranAudioRecording> Function(int index);
+
+final class QuranMediaController extends ChangeNotifier
+    implements
+        ApplicationMediaController,
+        ApplicationMediaSupplementProvider,
+        ApplicationMediaAudibilityProvider,
+        QuranMemorizationControls {
+  QuranMediaController({
+    required ApplicationMediaPlayback playback,
+    QuranResponseDelayFactory? responseDelayFactory,
+  }) : _playback = playback,
+       _responseDelayFactory =
+           responseDelayFactory ?? TimerQuranResponseDelay.new {
+    _positionSubscription = playback.positionStream.listen((value) {
+      if (!_isActive) return;
+      _position.value = value;
+    });
+    _durationSubscription = playback.durationStream.listen((value) {
+      if (!_isActive || value == null || value <= Duration.zero) return;
+      if (_duration != value) {
+        _duration = value;
+        notifyListeners();
+      }
+    });
+    if (playback is ApplicationMediaSequencePlayback) {
+      final sequencePlayback = playback as ApplicationMediaSequencePlayback;
+      _sequenceIndexSubscription = sequencePlayback.currentSequenceIndexStream
+          .listen(_handleNativeSequenceIndex);
+    }
+  }
+
+  final ApplicationMediaPlayback _playback;
+  final QuranResponseDelayFactory _responseDelayFactory;
+  final ValueNotifier<Duration> _position = ValueNotifier(Duration.zero);
+  StreamSubscription<Duration>? _positionSubscription;
+  StreamSubscription<Duration?>? _durationSubscription;
+  StreamSubscription<int?>? _sequenceIndexSubscription;
+  QuranPlaybackSequence? _sequence;
+  QuranAudioItemLoader? _loader;
+  CachedQuranAudioRecording? _resource;
+  List<CachedQuranAudioRecording> _preparedResources = const [];
+  bool _usingNativeSequence = false;
+  Duration _duration = Duration.zero;
+  double _speed = 1.0;
+  bool _isActive = false;
+  bool _isPlaying = false;
+  bool _isLoading = false;
+  int _currentIndex = 0;
+  int _generation = 0;
+  Object? _playbackError;
+  QuranRepeatState _repeatState = const QuranRepeatState();
+  QuranResponseDelay? _responseDelay;
+  int _responseGeneration = 0;
+
+  Object? get playbackError => _playbackError;
+  bool get isLoading => _isLoading;
+  AyahKey? get currentAyahKey => _currentItem?.ayahKey;
+
+  @override
+  Object get mediaSupplement => this;
+
+  @override
+  QuranRepeatState get repeatState => _repeatState;
+
+  @override
+  Future<void> configureRepeat(QuranRepeatMode mode, int totalPlayCount) async {
+    if (totalPlayCount < 1 || totalPlayCount > 100) {
+      throw ArgumentError.value(totalPlayCount, 'totalPlayCount');
+    }
+    switch (mode) {
+      case QuranRepeatMode.none:
+        await setAyahAdditionalRepeats(0);
+        await setRangeAdditionalRepeats(0);
+      case QuranRepeatMode.eachAyah:
+        await setRangeAdditionalRepeats(0);
+        await setAyahAdditionalRepeats(totalPlayCount - 1);
+      case QuranRepeatMode.activeRange:
+        await setAyahAdditionalRepeats(0);
+        await setRangeAdditionalRepeats(totalPlayCount - 1);
+    }
+  }
+
+  @override
+  Future<void> setAyahAdditionalRepeats(int value) async {
+    _validateAdditionalRepeats(value);
+    if (!_isActive || value == _repeatState.ayahAdditionalRepeats) return;
+    final wasResponding = _repeatState.isResponding;
+    _cancelResponseDelay();
+    _repeatState = _repeatState.copyWith(
+      ayahAdditionalRepeats: value,
+      customAyahAdditionalRepeats: value > 3 ? value : null,
+      currentAyahIteration: 1,
+      phase: QuranMemorizationPhase.listening,
+      responseDuration: Duration.zero,
+      remainingResponseTime: Duration.zero,
+    );
+    _position.value = Duration.zero;
+    if (value > 0 && _usingNativeSequence) {
+      await _switchToSingleSourcePlayback();
+      return;
+    }
+    if (wasResponding) {
+      await _playCurrent();
+    } else {
+      await _playback.seek(Duration.zero);
+      notifyListeners();
+    }
+  }
+
+  @override
+  Future<void> setRangeAdditionalRepeats(int value) async {
+    _validateAdditionalRepeats(value);
+    if (!_isActive || value == _repeatState.rangeAdditionalRepeats) return;
+    _repeatState = _repeatState.copyWith(
+      rangeAdditionalRepeats: value,
+      customRangeAdditionalRepeats: value > 3 ? value : null,
+      currentRangeCycle: 1,
+    );
+    if (value > 0 && _usingNativeSequence) {
+      await _switchToSingleSourcePlayback();
+      return;
+    }
+    notifyListeners();
+  }
+
+  @override
+  Future<void> setRepeatAfterMe(bool enabled) async {
+    if (!_isActive || enabled == _repeatState.repeatAfterMe) return;
+    final wasResponding = _repeatState.isResponding;
+    _repeatState = _repeatState.copyWith(repeatAfterMe: enabled);
+    if (enabled && _usingNativeSequence) {
+      await _switchToSingleSourcePlayback();
+      return;
+    }
+    if (!enabled && wasResponding) {
+      final token = _generation;
+      _cancelResponseDelay();
+      _repeatState = _repeatState.copyWith(
+        phase: QuranMemorizationPhase.listening,
+        responseDuration: Duration.zero,
+        remainingResponseTime: Duration.zero,
+      );
+      notifyListeners();
+      await _advanceAfterCompletedRecording(token);
+      return;
+    }
+    notifyListeners();
+  }
+
+  void _validateAdditionalRepeats(int value) {
+    if (value < 0 || value > quranMaximumAdditionalRepeats) {
+      throw ArgumentError.value(value, 'additionalRepeats');
+    }
+  }
+
+  Future<void> start(
+    QuranPlaybackSequence sequence,
+    CachedQuranAudioRecording firstResource, {
+    required QuranAudioItemLoader loader,
+  }) async {
+    final startGeneration = ++_generation;
+    _cancelResponseDelay();
+    await _playback.stop();
+    if (startGeneration != _generation) return;
+    _sequence = sequence;
+    _loader = loader;
+    _resource = firstResource;
+    _preparedResources = const [];
+    _usingNativeSequence = false;
+    _duration = Duration.zero;
+    _position.value = Duration.zero;
+    _playbackError = null;
+    _repeatState = const QuranRepeatState();
+    _isActive = true;
+    _isPlaying = false;
+    _isLoading = false;
+    _currentIndex = 0;
+    notifyListeners();
+    if (_playback case final ApplicationMediaSequencePlayback sequencePlayback
+        when sequence.items.length > 1) {
+      try {
+        final prepared = <CachedQuranAudioRecording>[firstResource];
+        for (var index = 1; index < sequence.items.length; index++) {
+          prepared.add(await loader(index));
+          if (startGeneration != _generation) return;
+        }
+        if (startGeneration != _generation) return;
+        _preparedResources = List.unmodifiable(prepared);
+        await _playNativeSequence(sequencePlayback);
+        return;
+      } on Object catch (error) {
+        _playbackError = error;
+        _setStopped(clearError: false);
+        return;
+      }
+    }
+    if (startGeneration == _generation) await _playCurrent();
+  }
+
+  Future<void> _playNativeSequence(
+    ApplicationMediaSequencePlayback sequencePlayback,
+  ) async {
+    final token = ++_generation;
+    _usingNativeSequence = true;
+    _isLoading = false;
+    _isPlaying = true;
+    _repeatState = _repeatState.copyWith(
+      currentAyah: currentAyahKey,
+      currentRangeIndex: _currentIndex,
+    );
+    await _playback.setSpeed(_speed);
+    notifyListeners();
+    unawaited(
+      sequencePlayback
+          .playSequence([
+            for (final resource in _preparedResources)
+              ApplicationMediaSource.file(resource.fileUri),
+          ], initialIndex: _currentIndex)
+          .then((completed) {
+            if (completed && token == _generation && _isActive) _setStopped();
+          })
+          .catchError((Object error, StackTrace stackTrace) {
+            if (token != _generation) return;
+            _playbackError = error;
+            _setStopped(clearError: false);
+          }),
+    );
+  }
+
+  void _handleNativeSequenceIndex(int? index) {
+    if (!_usingNativeSequence || !_isActive || index == null) return;
+    final itemCount = _sequence?.items.length ?? 0;
+    if (index < 0 || index >= itemCount || index == _currentIndex) return;
+    _currentIndex = index;
+    _resource = _preparedResources[index];
+    _duration = Duration.zero;
+    _position.value = Duration.zero;
+    _repeatState = _repeatState.copyWith(
+      currentAyahIteration: 1,
+      currentAyah: _sequence!.items[index].ayahKey,
+      currentRangeIndex: index,
+      phase: QuranMemorizationPhase.listening,
+    );
+    notifyListeners();
+  }
+
+  Future<void> _switchToSingleSourcePlayback() async {
+    if (!_usingNativeSequence || !_isActive) return;
+    _generation++;
+    _usingNativeSequence = false;
+    await _playback.stop();
+    if (!_isActive) return;
+    _resource = _preparedResources[_currentIndex];
+    _position.value = Duration.zero;
+    await _playCurrent();
+  }
+
+  @override
+  bool get isActive => _isActive;
+
+  @override
+  bool get isPlaying => _isPlaying;
+
+  @override
+  bool get isAudible => _isPlaying && !_repeatState.isResponding;
+
+  @override
+  Duration get position => _position.value;
+
+  @override
+  ValueListenable<Duration> get positionListenable => _position;
+
+  @override
+  double get speed => _speed;
+
+  QuranPlaybackItem? get _currentItem {
+    final items = _sequence?.items;
+    if (items == null || _currentIndex < 0 || _currentIndex >= items.length) {
+      return null;
+    }
+    return items[_currentIndex];
+  }
+
+  ApplicationMediaMetadata _metadataFor(QuranPlaybackItem item) {
+    final isCurrent = identical(item, _currentItem);
+    final reciter = _resource?.recording.reciter ?? QuranAudioReciter.alafasy;
+    return ApplicationMediaMetadata(
+      id:
+          '${QuranAudioRecording.providerId}:'
+          '${reciter.editionId}:'
+          '${QuranAudioRecording.bitrateKbps}:'
+          '${item.ayahKey.serialize()}:${item.globalAyahNumber}',
+      title: 'الآية ${item.ayahKey.ayahNumber}',
+      album: item.surahName,
+      artist: reciter.nameArabic,
+      contextLabel: _scopeLabel,
+      duration: isCurrent ? _duration : Duration.zero,
+    );
+  }
+
+  String? get _scopeLabel => switch (_sequence?.request.type) {
+    QuranPlaybackRequestType.singleAyah => 'الآية المحددة',
+    QuranPlaybackRequestType.selectedRange => 'الآيات المحددة',
+    QuranPlaybackRequestType.fullSurah => 'السورة كاملة',
+    QuranPlaybackRequestType.currentPage => 'الصفحة الحالية',
+    QuranPlaybackRequestType.currentJuz => 'الجزء الحالي',
+    QuranPlaybackRequestType.currentRubElHizb => 'الربع الحالي',
+    QuranPlaybackRequestType.quranFromHere => 'القرآن من هنا',
+    QuranPlaybackRequestType.customRange => 'نطاق مخصص',
+    QuranPlaybackRequestType.fromAyahToSurahEnd => 'من الآية إلى نهاية السورة',
+    null => null,
+  };
+
+  @override
+  ApplicationMediaMetadata? get metadata {
+    if (!_isActive) return null;
+    final item = _currentItem;
+    return item == null ? null : _metadataFor(item);
+  }
+
+  @override
+  List<ApplicationMediaMetadata> get queue {
+    if (!_isActive) return const [];
+    return List<ApplicationMediaMetadata>.unmodifiable(
+      (_sequence?.items ?? const <QuranPlaybackItem>[]).map(_metadataFor),
+    );
+  }
+
+  @override
+  int? get queueIndex => _isActive ? _currentIndex : null;
+
+  @override
+  ApplicationMediaCapabilities get capabilities {
+    final itemCount = _sequence?.items.length ?? 0;
+    return ApplicationMediaCapabilities(
+      canPlay: _isActive && !_isLoading && !_isPlaying,
+      canPause: _isActive && !_isLoading && _isPlaying,
+      canStop: _isActive,
+      canSkipToPrevious: _isActive && !_isLoading && _currentIndex > 0,
+      canSkipToNext: _isActive && !_isLoading && _currentIndex + 1 < itemCount,
+      canSeek: _isActive && !_isLoading && _duration > Duration.zero,
+      canSetSpeed: _isActive,
+    );
+  }
+
+  @override
+  Future<void> play() async {
+    if (!capabilities.canPlay) return;
+    if (_repeatState.isResponding) {
+      _responseDelay?.resume();
+    } else {
+      await _playback.resume();
+    }
+    _isPlaying = true;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> pause() async {
+    if (!capabilities.canPause) return;
+    if (_repeatState.isResponding) {
+      _responseDelay?.pause();
+    } else {
+      await _playback.pause();
+    }
+    _isPlaying = false;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> seek(Duration requested) async {
+    if (!capabilities.canSeek) return;
+    final bounded = requested < Duration.zero
+        ? Duration.zero
+        : (requested > _duration ? _duration : requested);
+    await _playback.seek(bounded);
+    _position.value = bounded;
+  }
+
+  @override
+  Future<void> setSpeed(double value) async {
+    if (!isSupportedApplicationPlaybackSpeed(value) || value == _speed) return;
+    await _playback.setSpeed(value);
+    _speed = value;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> skipToPrevious() async {
+    if (!capabilities.canSkipToPrevious) return;
+    final playback = _playback;
+    if (_usingNativeSequence && playback is ApplicationMediaSequencePlayback) {
+      final sequencePlayback = playback as ApplicationMediaSequencePlayback;
+      await sequencePlayback.seekToSequenceIndex(_currentIndex - 1);
+      return;
+    }
+    await _moveTo(_currentIndex - 1);
+  }
+
+  @override
+  Future<void> skipToNext() async {
+    if (!capabilities.canSkipToNext) return;
+    final playback = _playback;
+    if (_usingNativeSequence && playback is ApplicationMediaSequencePlayback) {
+      final sequencePlayback = playback as ApplicationMediaSequencePlayback;
+      await sequencePlayback.seekToSequenceIndex(_currentIndex + 1);
+      return;
+    }
+    await _moveTo(_currentIndex + 1);
+  }
+
+  Future<void> _moveTo(int index) async {
+    _generation++;
+    _cancelResponseDelay();
+    await _playback.stop();
+    if (!_isActive) return;
+    _currentIndex = index;
+    _repeatState = _repeatState.copyWith(
+      currentAyahIteration: 1,
+      currentAyah: _sequence!.items[index].ayahKey,
+      currentRangeIndex: index,
+      phase: QuranMemorizationPhase.listening,
+      responseDuration: Duration.zero,
+      remainingResponseTime: Duration.zero,
+    );
+    _resource = null;
+    _preparedResources = const [];
+    _usingNativeSequence = false;
+    _duration = Duration.zero;
+    _position.value = Duration.zero;
+    _isPlaying = false;
+    _isLoading = true;
+    notifyListeners();
+    final token = _generation;
+    try {
+      final resource = await _loader!(index);
+      if (token != _generation || !_isActive) return;
+      _resource = resource;
+      _isLoading = false;
+      await _playCurrent();
+    } on Object catch (error) {
+      if (token != _generation || !_isActive) return;
+      _playbackError = error;
+      _setStopped(clearError: false);
+    }
+  }
+
+  Future<void> _playCurrent() async {
+    final resource = _resource;
+    if (!_isActive || resource == null) return;
+    final token = ++_generation;
+    _duration = Duration.zero;
+    _position.value = Duration.zero;
+    _isLoading = false;
+    _isPlaying = true;
+    _repeatState = _repeatState.copyWith(
+      currentAyah: currentAyahKey,
+      currentRangeIndex: _currentIndex,
+      phase: QuranMemorizationPhase.listening,
+      responseDuration: Duration.zero,
+      remainingResponseTime: Duration.zero,
+    );
+    await _playback.setSpeed(_speed);
+    if (token != _generation || !_isActive) return;
+    notifyListeners();
+    unawaited(
+      _playback
+          .play(ApplicationMediaSource.file(resource.fileUri))
+          .then((playedDuration) async {
+            if (token != _generation || playedDuration == null) return;
+            if (playedDuration > Duration.zero) _duration = playedDuration;
+            if (_repeatState.repeatAfterMe && playedDuration > Duration.zero) {
+              final completed = await _runResponsePhase(
+                token,
+                _audibleDuration(playedDuration, _speed),
+              );
+              if (!completed || token != _generation) return;
+            }
+            await _advanceAfterCompletedRecording(token);
+          })
+          .catchError((Object error, StackTrace stackTrace) {
+            if (token != _generation) return;
+            _playbackError = error;
+            _setStopped(clearError: false);
+          }),
+    );
+  }
+
+  Duration _audibleDuration(Duration sourceDuration, double speed) =>
+      Duration(microseconds: (sourceDuration.inMicroseconds / speed).round());
+
+  Future<bool> _runResponsePhase(int token, Duration duration) async {
+    if (duration <= Duration.zero || token != _generation) return false;
+    final responseToken = ++_responseGeneration;
+    final delay = _responseDelayFactory();
+    _responseDelay = delay;
+    _position.value = Duration.zero;
+    _repeatState = _repeatState.copyWith(
+      phase: QuranMemorizationPhase.userResponse,
+      responseDuration: duration,
+      remainingResponseTime: duration,
+    );
+    notifyListeners();
+    final completed = await delay.wait(
+      duration,
+      onRemaining: (remaining) {
+        if (token != _generation || responseToken != _responseGeneration) {
+          return;
+        }
+        _repeatState = _repeatState.copyWith(remainingResponseTime: remaining);
+        notifyListeners();
+      },
+    );
+    if (identical(_responseDelay, delay)) _responseDelay = null;
+    if (!completed ||
+        token != _generation ||
+        responseToken != _responseGeneration) {
+      return false;
+    }
+    _repeatState = _repeatState.copyWith(
+      phase: QuranMemorizationPhase.listening,
+      responseDuration: Duration.zero,
+      remainingResponseTime: Duration.zero,
+    );
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> _advanceAfterCompletedRecording(int token) async {
+    if (token != _generation || !_isActive) return;
+    if (_repeatState.currentAyahIteration < _repeatState.ayahTotalPlays) {
+      _repeatState = _repeatState.copyWith(
+        currentAyahIteration: _repeatState.currentAyahIteration + 1,
+      );
+      notifyListeners();
+      await _playCurrent();
+      return;
+    }
+    final itemCount = _sequence?.items.length ?? 0;
+    if (_currentIndex + 1 < itemCount) {
+      await _moveTo(_currentIndex + 1);
+      return;
+    }
+    if (_repeatState.currentRangeCycle < _repeatState.rangeTotalCycles) {
+      _repeatState = _repeatState.copyWith(
+        currentRangeCycle: _repeatState.currentRangeCycle + 1,
+        currentAyahIteration: 1,
+      );
+      notifyListeners();
+      await _moveTo(0);
+      return;
+    }
+    _setStopped();
+  }
+
+  void _cancelResponseDelay() {
+    _responseGeneration++;
+    _responseDelay?.cancel();
+    _responseDelay = null;
+  }
+
+  @override
+  Future<void> stop() async {
+    _generation++;
+    _cancelResponseDelay();
+    if (!_isActive && _sequence == null) return;
+    await _playback.stop();
+    _setStopped();
+  }
+
+  /// Clears stale Quran state without touching shared playback owned elsewhere.
+  void abandonStaleSession() => _setStopped();
+
+  void _setStopped({bool clearError = true}) {
+    _generation++;
+    _cancelResponseDelay();
+    _isActive = false;
+    _isPlaying = false;
+    _isLoading = false;
+    _sequence = null;
+    _loader = null;
+    _resource = null;
+    _currentIndex = 0;
+    _duration = Duration.zero;
+    _position.value = Duration.zero;
+    _repeatState = const QuranRepeatState();
+    if (clearError) _playbackError = null;
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _cancelResponseDelay();
+    unawaited(_positionSubscription?.cancel());
+    unawaited(_durationSubscription?.cancel());
+    unawaited(_sequenceIndexSubscription?.cancel());
+    _position.dispose();
+    super.dispose();
+  }
+}

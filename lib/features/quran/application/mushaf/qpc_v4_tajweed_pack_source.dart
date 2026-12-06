@@ -7,6 +7,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
+import 'package:tasbeh/features/quran/application/quran_build_mode.dart';
+import 'package:tasbeh/features/quran/application/quran_performance_trace.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/mushaf/qpc_v4_tajweed_pack.dart';
 
@@ -32,6 +34,7 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedGeometrySource {
   static const _surahCatalogAsset =
       'assets/data/quran/qpc_v4_surah_metadata.json';
   static const _maximumCachedGeometries = 8;
+  static const _maximumCachedPageImages = 2;
 
   final AssetBundle _bundle;
   final Directory _projectRoot;
@@ -40,6 +43,7 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedGeometrySource {
   Future<Map<int, QuranSurah>>? _surahs;
   final LinkedHashMap<int, QpcPageGeometry> _geometryCache = LinkedHashMap();
   final Map<int, Future<QpcPageGeometry>> _geometryLoads = {};
+  final LinkedHashMap<int, ui.Image> _pageImageCache = LinkedHashMap();
 
   bool get _usesAndroidAssets => Platform.isAndroid;
 
@@ -83,13 +87,22 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedGeometrySource {
       );
     }
     final name = pageNumber.toString().padLeft(3, '0');
-    final values = await Future.wait<Object>([
-      _loadPack('pages/$name.png'),
-      _loadGeometry(pageNumber, runtimeManifest),
-      _loadSurahs(),
-    ]);
-    final geometry = values[1] as QpcPageGeometry;
-    final surahs = values[2] as Map<int, QuranSurah>;
+    final cachedImage = _pageImageCache.remove(pageNumber);
+    if (cachedImage != null) _pageImageCache[pageNumber] = cachedImage;
+    final cachedImageClone = cachedImage?.clone();
+    final imageBytesFuture = cachedImage == null
+        ? _loadPack('pages/$name.png')
+        : null;
+    final geometryFuture = _loadGeometry(pageNumber, runtimeManifest);
+    final surahsFuture = _loadSurahs();
+    final imageBytes = await imageBytesFuture;
+    QuranPerformanceTrace.reader(
+      cachedImage == null ? 'page-asset-available' : 'decoded-page-cache-hit',
+      pageNumber: pageNumber,
+    );
+    final geometry = await geometryFuture;
+    QuranPerformanceTrace.reader('geometry-available', pageNumber: pageNumber);
+    final surahs = await surahsFuture;
     final primary = surahs[geometry.firstAyah.surahNumber];
     if (primary == null) {
       throw FormatException(
@@ -97,12 +110,14 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedGeometrySource {
         '${geometry.firstAyah.surahNumber}',
       );
     }
-    final image = await _decodePageImage(
-      values[0] as Uint8List,
-      geometry.imageWidth,
-      geometry.imageHeight,
-      pageNumber,
-    );
+    final image =
+        cachedImageClone ??
+        await _decodeAndCachePageImage(
+          imageBytes!,
+          geometry.imageWidth,
+          geometry.imageHeight,
+          pageNumber,
+        );
     return QpcPreparedPage(
       image: image,
       geometry: geometry,
@@ -199,6 +214,36 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedGeometrySource {
     }
   }
 
+  Future<ui.Image> _decodeAndCachePageImage(
+    Uint8List bytes,
+    double expectedWidth,
+    double expectedHeight,
+    int pageNumber,
+  ) async {
+    final image = await _decodePageImage(
+      bytes,
+      expectedWidth,
+      expectedHeight,
+      pageNumber,
+    );
+    _pageImageCache[pageNumber] = image;
+    while (_pageImageCache.length > _maximumCachedPageImages) {
+      _pageImageCache.remove(_pageImageCache.keys.first)?.dispose();
+    }
+    QuranPerformanceTrace.reader('png-decoded', pageNumber: pageNumber);
+    return image.clone();
+  }
+
+  /// Releases application-scoped decoded masters. Reader-owned clones remain
+  /// valid until their own bounded window disposes them.
+  void dispose() {
+    for (final image in _pageImageCache.values) {
+      image.dispose();
+    }
+    _pageImageCache.clear();
+    _geometryCache.clear();
+  }
+
   Future<Map<int, QuranSurah>> _loadSurahs() => _surahs ??= _readSurahCatalog();
 
   Future<Map<int, QuranSurah>> _readSurahCatalog() async {
@@ -248,7 +293,7 @@ final class DevQpcV4TajweedPackSource implements QpcV4TajweedGeometrySource {
   }
 
   void _requireResearchBuild() {
-    if (kReleaseMode) {
+    if (kReleaseMode && !isPrivateQuranQaBuild) {
       throw StateError(
         'Research-only QPC runtime is disabled in release builds',
       );

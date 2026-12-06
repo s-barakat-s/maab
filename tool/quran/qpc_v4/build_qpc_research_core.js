@@ -14,6 +14,37 @@ const EXPECTED = Object.freeze({
   ayahs: 6236,
 });
 const MARKER_PATTERN = /^\p{Nd}+$/u;
+const JUZ_STARTS = Object.freeze([
+  [1, 1], [2, 142], [2, 253], [3, 93], [4, 24], [4, 148],
+  [5, 82], [6, 111], [7, 88], [8, 41], [9, 93], [11, 6],
+  [12, 53], [15, 1], [17, 1], [18, 75], [21, 1], [23, 1],
+  [25, 21], [27, 56], [29, 46], [33, 31], [36, 28], [39, 32],
+  [41, 47], [46, 1], [51, 31], [58, 1], [67, 1], [78, 1],
+]);
+// Hafs boundaries from quran-center/quran-meta@3b7afc7f8c905da3d8fb3e8725f86805bd76b2bd
+// (MIT), src/lists/HafsLists.ts. The upstream list is independently checked
+// against AlQuran Cloud, Tanzil, Quran API, KFGQPC and Quranpedia metadata.
+const HAFS_RUB_START_GLOBAL_IDS = Object.freeze([
+  1, 33, 51, 67, 82, 99, 113, 131, 149, 165, 184, 196, 210, 226, 240, 250,
+  260, 270, 279, 290, 308, 326, 345, 368, 386, 406, 426, 446, 464, 479, 494,
+  505, 517, 529, 551, 567, 581, 593, 607, 628, 641, 656, 670, 681, 696, 710,
+  720, 736, 751, 766, 778, 802, 825, 848, 863, 884, 900, 916, 930, 940, 955,
+  985, 1001, 1019, 1042, 1071, 1096, 1110, 1125, 1143, 1161, 1182, 1201,
+  1221, 1236, 1254, 1269, 1281, 1295, 1310, 1328, 1346, 1357, 1375, 1390,
+  1417, 1435, 1454, 1479, 1497, 1514, 1534, 1557, 1581, 1603, 1626, 1649,
+  1673, 1697, 1712, 1726, 1742, 1760, 1778, 1803, 1852, 1902, 1931, 1952,
+  1976, 1991, 2012, 2030, 2052, 2079, 2099, 2128, 2157, 2172, 2191, 2215,
+  2239, 2272, 2309, 2349, 2403, 2431, 2459, 2484, 2512, 2534, 2566, 2596,
+  2614, 2633, 2655, 2674, 2709, 2748, 2792, 2812, 2826, 2844, 2856, 2876,
+  2908, 2933, 2984, 3043, 3113, 3160, 3186, 3215, 3241, 3264, 3281, 3303,
+  3328, 3341, 3366, 3386, 3410, 3440, 3463, 3491, 3514, 3534, 3551, 3564,
+  3584, 3593, 3616, 3630, 3652, 3675, 3701, 3733, 3765, 3810, 3871, 3933,
+  3991, 4022, 4066, 4090, 4111, 4134, 4154, 4174, 4199, 4227, 4243, 4265,
+  4285, 4299, 4323, 4349, 4382, 4431, 4485, 4511, 4531, 4555, 4578, 4601,
+  4613, 4626, 4657, 4706, 4759, 4810, 4855, 4902, 4980, 5054, 5091, 5105,
+  5118, 5137, 5157, 5178, 5192, 5218, 5230, 5242, 5272, 5324, 5394, 5448,
+  5495, 5552, 5610, 5673, 5759, 5830, 5885, 5949, 6024, 6091, 6155,
+]);
 
 class SourceValidationError extends Error {}
 
@@ -106,6 +137,8 @@ function buildResearchDataset({
   sourceManifest,
   expectations = EXPECTED,
   licenseReference = `quran_resources/.cache/qpc_v4_source/${COMMIT}/LICENSE-NOTICE.md`,
+  juzStarts = [],
+  rubStartGlobalIds = [],
 }) {
   validateSourceManifest(sourceManifest, wordsBytes);
   validateCatalog(catalog, expectations);
@@ -176,6 +209,19 @@ function buildResearchDataset({
   }
   assert(groups.size === expectations.ayahs, `Expected ${expectations.ayahs} unique Ayah keys, found ${groups.size}`);
   assert(globalIndex === expectations.ayahs, `Expected ${expectations.ayahs} generated Ayahs, found ${globalIndex}`);
+  for (let index = 0; index < rubStartGlobalIds.length; index += 1) {
+    const id = rubStartGlobalIds[index];
+    assert(Number.isInteger(id) && id >= 1 && id <= ayahs.length, `Invalid Rub boundary global ID ${id}`);
+    if (index > 0) assert(id > rubStartGlobalIds[index - 1], 'Rub boundaries must be strictly ordered');
+  }
+  const rubBoundaries = rubStartGlobalIds.map((id, index) => ({
+    number: index + 1,
+    surah_number: ayahs[id - 1].surah_number,
+    ayah_number: ayahs[id - 1].ayah_number,
+  }));
+  const hizbBoundaries = rubBoundaries
+    .filter((_, index) => index % 4 === 0)
+    .map((boundary, index) => ({ ...boundary, number: index + 1 }));
 
   return {
     metadata: {
@@ -186,17 +232,21 @@ function buildResearchDataset({
       source_acquired_at: 'unavailable',
       schema_version: 2,
       ingestion_tool_version: 'maab-quran-core-ingestion/2',
-      license_or_usage_reference: licenseReference,
-      attribution_notes: `Research only; generated from pinned source archive SHA-256 ${sourceManifest.archive_sha256}. Exact edition authentication and redistribution approval are unproven. Ayah text joins preserved source tokens with U+0020.`,
+      license_or_usage_reference: `${licenseReference}; quran-center/quran-meta MIT license at commit 3b7afc7f8c905da3d8fb3e8725f86805bd76b2bd`,
+      attribution_notes: `Research only; generated from pinned source archive SHA-256 ${sourceManifest.archive_sha256}. Exact edition authentication and redistribution approval are unproven. Ayah text joins preserved source tokens with U+0020. Hafs Hizb/Rub boundaries are from quran-center/quran-meta commit 3b7afc7f8c905da3d8fb3e8725f86805bd76b2bd (MIT), cross-checked upstream against AlQuran Cloud, Tanzil, Quran API, KFGQPC and Quranpedia.`,
       expected_surah_count: expectations.surahs,
       expected_ayah_count: expectations.ayahs,
       dataset_kind: 'research',
     },
     surahs,
     ayahs,
-    juz_boundaries: [],
-    hizb_boundaries: [],
-    rub_el_hizb_boundaries: [],
+    juz_boundaries: juzStarts.map(([surah, ayah], index) => ({
+      number: index + 1,
+      surah_number: surah,
+      ayah_number: ayah,
+    })),
+    hizb_boundaries: hizbBoundaries,
+    rub_el_hizb_boundaries: rubBoundaries,
     sajdah_markers: [],
   };
 }
@@ -228,6 +278,9 @@ function generate(options = {}) {
     sourceManifest: JSON.parse(fs.readFileSync(manifestPath, 'utf8')),
     expectations: options.expectations || EXPECTED,
     licenseReference: options.licenseReference,
+    juzStarts: options.juzStarts || JUZ_STARTS,
+    rubStartGlobalIds:
+      options.rubStartGlobalIds || HAFS_RUB_START_GLOBAL_IDS,
   });
   const bytes = Buffer.from(serializeDataset(dataset), 'utf8');
   return {
@@ -256,6 +309,8 @@ module.exports = {
   COMMIT,
   EXPECTED,
   MARKER_PATTERN,
+  JUZ_STARTS,
+  HAFS_RUB_START_GLOBAL_IDS,
   REPOSITORY,
   SourceValidationError,
   buildResearchDataset,

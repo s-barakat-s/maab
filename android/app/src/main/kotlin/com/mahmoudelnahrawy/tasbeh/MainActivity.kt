@@ -1,5 +1,6 @@
 package com.mahmoudelnahrawy.tasbeh
 
+import android.content.Intent
 import android.view.WindowManager
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -26,6 +27,26 @@ class MainActivity : AudioServiceActivity() {
                 }
                 result.success(null)
             }
+        }
+        MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "maab/share",
+        ).setMethodCallHandler { call, result ->
+            if (call.method != "shareText") {
+                result.notImplemented()
+                return@setMethodCallHandler
+            }
+            val text = call.argument<String>("text")
+            if (text.isNullOrBlank()) {
+                result.error("invalid_text", "Share text is empty", null)
+                return@setMethodCallHandler
+            }
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, text)
+            }
+            startActivity(Intent.createChooser(intent, null))
+            result.success(null)
         }
     }
 }

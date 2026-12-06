@@ -32,6 +32,7 @@ final class QuranAnnotation {
     required this.colorId,
     required this.createdAt,
     required this.lastModifiedAt,
+    this.highlightOpacity = .32,
     this.comment,
   });
 
@@ -85,6 +86,7 @@ final class QuranAnnotation {
       comment: comment as String?,
       createdAt: createdAt.toUtc(),
       lastModifiedAt: lastModifiedAt.toUtc(),
+      highlightOpacity: (json['highlight_opacity'] as num?)?.toDouble() ?? .32,
     );
   }
 
@@ -97,6 +99,7 @@ final class QuranAnnotation {
   final String? comment;
   final DateTime createdAt;
   final DateTime lastModifiedAt;
+  final double highlightOpacity;
 
   AyahKey? get ayahStart => granularity == QuranAnnotationGranularity.ayah
       ? AyahKey.parse(startIdentity)
@@ -117,6 +120,7 @@ final class QuranAnnotation {
     String? comment,
     bool clearComment = false,
     DateTime? lastModifiedAt,
+    double? highlightOpacity,
   }) => QuranAnnotation(
     id: id,
     editionId: editionId,
@@ -127,6 +131,7 @@ final class QuranAnnotation {
     comment: clearComment ? null : (comment ?? this.comment),
     createdAt: createdAt,
     lastModifiedAt: lastModifiedAt ?? this.lastModifiedAt,
+    highlightOpacity: highlightOpacity ?? this.highlightOpacity,
   );
 
   Map<String, Object?> toJson() => {
@@ -137,6 +142,7 @@ final class QuranAnnotation {
     'end_identity': endIdentity,
     if (colorId != null) 'color_id': colorId!.name,
     if (comment != null) 'comment': comment,
+    'highlight_opacity': highlightOpacity,
     'created_at': createdAt.toUtc().toIso8601String(),
     'last_modified_at': lastModifiedAt.toUtc().toIso8601String(),
   };

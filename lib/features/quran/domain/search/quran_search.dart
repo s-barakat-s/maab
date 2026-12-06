@@ -1,7 +1,7 @@
 import 'package:meta/meta.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 
-enum QuranSearchMatchKind { exact, allTerms }
+enum QuranSearchMatchKind { reference, exact, allTerms, partial }
 
 @immutable
 final class QuranSearchResult {

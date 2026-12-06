@@ -6,6 +6,11 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/core/theme/rafiqi_palette.dart';
 import 'package:tasbeh/features/quran/application/text/quran_text_mode_controller.dart';
+import 'package:tasbeh/features/quran/audio/application/quran_audio_runtime.dart';
+import 'package:tasbeh/features/quran/audio/application/quran_audio_preflight.dart';
+import 'package:tasbeh/features/quran/audio/application/quran_playback_request.dart';
+import 'package:tasbeh/features/quran/audio/domain/quran_audio_recording.dart';
+import 'package:tasbeh/features/quran/audio/domain/quran_download_authorization.dart';
 import 'package:tasbeh/features/quran/data/sqflite_quran_repository.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
@@ -108,6 +113,168 @@ void main() {
     expect(find.text('النص'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('selected Ayah Listen action starts the exact semantic Ayah', (
+    tester,
+  ) async {
+    final action = _FakeAudioAction();
+    final target = QuranNavigationTarget(
+      ayahKey: AyahKey(1, 2),
+      pageKey: MushafPageKey(MushafEditionId('synthetic-edition'), 2),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRafiqiTheme(
+          palette: RafiqiPalette.rafiqi,
+          brightness: Brightness.light,
+        ),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: QuranReaderScreen(
+            repository: const _TextFixtureRepository(),
+            target: target,
+            audioAction: action,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('quran-listen-1:2')));
+    await tester.pump();
+
+    expect(action.requested, const AyahKey(1, 2));
+    expect(find.text('استماع'), findsOneWidget);
+  });
+
+  testWidgets('Listen action shows bounded loading and clear inline error', (
+    tester,
+  ) async {
+    final action = _FakeAudioAction()..loadingAyah = const AyahKey(1, 2);
+    final target = QuranNavigationTarget(
+      ayahKey: AyahKey(1, 2),
+      pageKey: MushafPageKey(MushafEditionId('synthetic-edition'), 2),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildRafiqiTheme(
+          palette: RafiqiPalette.rafiqi,
+          brightness: Brightness.light,
+        ),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: QuranReaderScreen(
+            repository: const _TextFixtureRepository(),
+            target: target,
+            audioAction: action,
+          ),
+        ),
+      ),
+    );
+    for (
+      var attempt = 0;
+      attempt < 10 && find.text('جارٍ تحميل التلاوة…').evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(find.text('جارٍ تحميل التلاوة…'), findsOneWidget);
+
+    action
+      ..loadingAyah = null
+      ..errorAyah = const AyahKey(1, 2)
+      ..errorMessage = 'التلاوة غير متاحة دون اتصال.'
+      ..publish();
+    await tester.pump();
+
+    expect(find.text('التلاوة غير متاحة دون اتصال.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  test('release configuration disables the prototype audio entry point', () {
+    expect(quranPrototypeAudioEnabled(isReleaseMode: true), isFalse);
+    expect(
+      quranPrototypeAudioEnabled(isReleaseMode: true, privateQuranQa: true),
+      isTrue,
+    );
+    expect(quranPrototypeAudioEnabled(isReleaseMode: false), isTrue);
+  });
+}
+
+final class _FakeAudioAction extends ChangeNotifier
+    implements QuranAyahAudioAction {
+  AyahKey? requested;
+  QuranRepository? _repository;
+  @override
+  AyahKey? loadingAyah;
+  @override
+  AyahKey? errorAyah;
+  @override
+  String? errorMessage;
+
+  @override
+  int get preparationTotalCount => 1;
+
+  @override
+  int get preparationReadyCount => loadingAyah == null ? 1 : 0;
+
+  @override
+  int get preparationReceivedBytes => 0;
+
+  @override
+  void cancelDownload() {
+    loadingAyah = null;
+    notifyListeners();
+  }
+
+  @override
+  Future<bool> playAyah(QuranRepository repository, AyahKey ayahKey) async {
+    requested = ayahKey;
+    return true;
+  }
+
+  @override
+  Future<bool> playRequest(
+    QuranRepository repository,
+    QuranPlaybackRequest request,
+  ) => playAyah(repository, request.start);
+
+  @override
+  Future<QuranAudioPreflight> prepareRequest(
+    QuranRepository repository,
+    QuranPlaybackRequest request,
+  ) async {
+    _repository = repository;
+    final sequence = await const QuranPlaybackRequestResolver().resolve(
+      repository,
+      request,
+    );
+    return QuranAudioPreflight(
+      requestId: 'text-widget-test',
+      sequence: sequence,
+      cachedRecordings: {
+        for (var index = 0; index < sequence.items.length; index++)
+          index: CachedQuranAudioRecording(
+            recording: QuranAudioRecording(
+              ayahKey: sequence.items[index].ayahKey,
+              globalAyahNumber: sequence.items[index].globalAyahNumber,
+            ),
+            fileUri: Uri.file('text-cached.mp3'),
+            sha256: 'test',
+            sizeBytes: 2048,
+          ),
+      },
+      knownMissingBytes: const {},
+    );
+  }
+
+  @override
+  Future<bool> playPrepared(
+    QuranAudioPreflight preflight, {
+    QuranDownloadAuthorization? authorization,
+  }) => playAyah(_repository!, preflight.sequence.items.first.ayahKey);
+
+  void publish() => notifyListeners();
 }
 
 final class _TextFixtureRepository implements QuranRepository {

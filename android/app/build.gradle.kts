@@ -1,5 +1,7 @@
 import groovy.json.JsonSlurper
+import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -7,6 +9,24 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val dartDefines = providers.gradleProperty("dart-defines").orNull
+    .orEmpty()
+    .split(',')
+    .mapNotNull { encoded ->
+        runCatching {
+            String(Base64.getDecoder().decode(encoded), StandardCharsets.UTF_8)
+        }.getOrNull()
+    }
+    .filter { it.contains('=') }
+    .associate { define -> define.substringBefore('=') to define.substringAfter('=') }
+val privateQuranQaBuild =
+    dartDefines["MAAB_PRIVATE_QURAN_QA"]?.equals("true", ignoreCase = true) == true
+if (privateQuranQaBuild) {
+    logger.lifecycle(
+        "MAAB private Quran QA release gate enabled; research metadata remains unchanged.",
+    )
 }
 
 android {
@@ -39,6 +59,23 @@ android {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
             signingConfig = signingConfigs.getByName("debug")
+            if (privateQuranQaBuild) {
+                applicationIdSuffix = ".quranqa"
+                versionNameSuffix = "-private-quran-qa"
+            }
+        }
+    }
+
+    if (privateQuranQaBuild) {
+        // Flutter's target-platform flag limits its own runtime artifacts,
+        // but transitive AARs may still package JNI libraries for other ABIs.
+        packaging {
+            jniLibs.excludes += setOf(
+                "lib/armeabi/**",
+                "lib/armeabi-v7a/**",
+                "lib/x86/**",
+                "lib/x86_64/**",
+            )
         }
     }
 }
@@ -83,6 +120,19 @@ val qpcReflowArtifact = qpcReflowRoot.resolve("qpc_v4_reflow_glyphs.json")
 val qpcReflowVerifier = repositoryRoot.resolve("tool/quran/qpc_v4/build_qpc_v4_reflow_bundle.js")
 val singleFontComparisonRoot = quranResourcesRoot.resolve("single_font_comparison/fonts")
 val generatedQuranResearchAssets = layout.buildDirectory.dir("generated/quranResearchAssets/nonRelease")
+val flutterTarget = providers.gradleProperty("target")
+    .orElse("lib/main.dart")
+    .get()
+    .replace('\\', '/')
+val qpcV4ReflowResearchTargets = setOf(
+    "tool/quran/qpc_v4/reflow_proof_main.dart",
+    "tool/quran/qpc_v4/reflow_tafsir_preview_main.dart",
+    "tool/quran/quran_font_comparison_main.dart",
+    "tool/quran/single_font_quran_proof_main.dart",
+)
+val stagesQpcV4ReflowResearchAssets = qpcV4ReflowResearchTargets.any { target ->
+    flutterTarget == target || flutterTarget.endsWith("/$target")
+}
 val verifyQpcV4TajweedPackIntegrity by tasks.registering(Exec::class) {
     description = "Verifies the research-only QPC V4 Tajweed pack before debug/profile asset staging."
     workingDir(repositoryRoot)
@@ -102,7 +152,7 @@ val verifyQpcV4TajweedPackIntegrity by tasks.registering(Exec::class) {
     inputs.dir(qpcPackRoot.resolve("geometry"))
 }
 val verifyResearchQuranCoreIntegrity by tasks.registering {
-    description = "Verifies the research Quran Core manifest and database before debug/profile asset staging."
+    description = "Verifies the research Quran Core before non-public Quran asset staging."
     inputs.file(quranCoreManifest)
     inputs.file(quranCoreDatabase)
     doLast {
@@ -199,7 +249,7 @@ val verifyQuranEncMuyassarIntegrity by tasks.registering(Exec::class) {
     inputs.file(quranEncTafsirManifest)
 }
 val verifyQpcV4ReflowIntegrity by tasks.registering(Exec::class) {
-    description = "Verifies the complete research QPC V4 reflow bundle before debug/profile staging."
+    description = "Verifies the complete research QPC V4 reflow bundle for standalone research tooling."
     workingDir(repositoryRoot)
     commandLine("node", qpcReflowVerifier.absolutePath, "verify")
     inputs.file(qpcReflowVerifier)
@@ -213,8 +263,22 @@ val prepareQuranResearchAssets by tasks.registering(Sync::class) {
         verifyResearchQuranCoreIntegrity,
         verifyTanzilCopyTextIntegrity,
         verifyQuranEncMuyassarIntegrity,
-        verifyQpcV4ReflowIntegrity,
     )
+    if (stagesQpcV4ReflowResearchAssets) {
+        dependsOn(verifyQpcV4ReflowIntegrity)
+        from(qpcReflowManifest) {
+            into("flutter_assets/quran_research/qpc_v4_reflow")
+        }
+        from(qpcReflowArtifact) {
+            into("flutter_assets/quran_research/qpc_v4_reflow")
+        }
+        from(qpcReflowRoot.resolve("LICENSE-NOTICE.md")) {
+            into("flutter_assets/quran_research/qpc_v4_reflow")
+        }
+        from(qpcReflowRoot.resolve("fonts")) {
+            into("flutter_assets/quran_research/qpc_v4_reflow/fonts")
+        }
+    }
     from(qpcPackRoot.resolve("manifest.json")) {
         into("flutter_assets/quran_research/qpc_v4_tajweed_pack")
     }
@@ -249,18 +313,6 @@ val prepareQuranResearchAssets by tasks.registering(Sync::class) {
     from(quranEncTafsirManifest) {
         into("flutter_assets/quran_research/quranenc_arabic_moyassar")
     }
-    from(qpcReflowManifest) {
-        into("flutter_assets/quran_research/qpc_v4_reflow")
-    }
-    from(qpcReflowArtifact) {
-        into("flutter_assets/quran_research/qpc_v4_reflow")
-    }
-    from(qpcReflowRoot.resolve("LICENSE-NOTICE.md")) {
-        into("flutter_assets/quran_research/qpc_v4_reflow")
-    }
-    from(qpcReflowRoot.resolve("fonts")) {
-        into("flutter_assets/quran_research/qpc_v4_reflow/fonts")
-    }
     from(singleFontComparisonRoot.resolve("uthmanic_hafs_v20.ttf")) {
         into("flutter_assets/quran_research/single_font_comparison/fonts")
     }
@@ -272,8 +324,15 @@ val prepareQuranResearchAssets by tasks.registering(Sync::class) {
 
 android.sourceSets.getByName("debug").assets.srcDir(generatedQuranResearchAssets)
 android.sourceSets.maybeCreate("profile").assets.srcDir(generatedQuranResearchAssets)
+if (privateQuranQaBuild) {
+    android.sourceSets.getByName("release").assets.srcDir(generatedQuranResearchAssets)
+}
 tasks.configureEach {
-    if (name == "mergeDebugAssets" || name == "mergeProfileAssets") {
+    if (
+        name == "mergeDebugAssets" ||
+        name == "mergeProfileAssets" ||
+        (privateQuranQaBuild && name == "mergeReleaseAssets")
+    ) {
         dependsOn(prepareQuranResearchAssets)
     }
 }

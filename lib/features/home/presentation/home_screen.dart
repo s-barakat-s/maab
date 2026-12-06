@@ -18,6 +18,7 @@ import 'package:tasbeh/features/home/domain/adhkar_time_period.dart';
 import 'dart:async';
 
 import 'package:tasbeh/features/home/domain/quran_reading.dart';
+import 'package:tasbeh/features/quran/domain/personal/quran_personal_models.dart';
 import 'package:tasbeh/features/home/presentation/widgets/prayer_header/prayer_header_section.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_phrase.dart';
 import 'package:tasbeh/features/tasbeeh/data/repositories/tasbeeh_repository.dart';
@@ -42,6 +43,7 @@ class HomeScreen extends StatefulWidget {
     this.onOpenTasbeehStatistics,
     this.onOpenMore,
     this.onOpenPrayerTimes,
+    this.onOpenQuran,
     super.key,
   });
   final VoidCallback onOpenTasbeeh;
@@ -50,6 +52,7 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenTasbeehStatistics;
   final VoidCallback? onOpenMore;
   final VoidCallback? onOpenPrayerTimes;
+  final Future<void> Function(QuranReadingPosition? position)? onOpenQuran;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -342,8 +345,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _openQuranPosition(QuranReadingPosition position) async {
-    // Placeholder until Quran navigation exists; keeps the UI isolated.
-    _showComingSoon();
+    await widget.onOpenQuran?.call(position);
   }
 
   @override
@@ -374,7 +376,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
           const SizedBox(height: 18),
           _ContinueQuranCard(
             onContinue: _openQuranPosition,
-            onStart: _showComingSoon,
+            onStart: () => widget.onOpenQuran?.call(null),
           ),
           const SizedBox(height: 20),
           _MorningHero(

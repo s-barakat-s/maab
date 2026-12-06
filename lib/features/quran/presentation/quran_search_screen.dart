@@ -4,6 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/mushaf/qpc_v4_tajweed_pack_source.dart';
+import 'package:tasbeh/features/quran/application/tafsir/quran_tafsir_provider.dart';
+import 'package:tasbeh/features/quran/application/text/quran_copy_text_provider.dart';
+import 'package:tasbeh/features/quran/application/translation/quran_translation_controller.dart';
+import 'package:tasbeh/features/quran/data/annotations/quran_annotation_store.dart';
 import 'package:tasbeh/features/quran/domain/mushaf/qpc_v4_tajweed_pack.dart';
 import 'package:tasbeh/features/quran/domain/navigation/quran_navigation.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
@@ -19,6 +23,11 @@ final class QuranSearchScreen extends StatefulWidget {
     required this.quranRepository,
     this.qpcPackSource,
     this.qpcPackManifest,
+    this.copyTextProvider,
+    this.tafsirProvider,
+    this.translationController,
+    this.annotationStore,
+    this.onRequestQuickJump,
     super.key,
   });
 
@@ -27,6 +36,11 @@ final class QuranSearchScreen extends StatefulWidget {
   final QuranRepository quranRepository;
   final QpcV4TajweedPackSource? qpcPackSource;
   final QpcV4TajweedManifest? qpcPackManifest;
+  final QuranCopyTextProvider? copyTextProvider;
+  final QuranTafsirProvider? tafsirProvider;
+  final QuranTranslationController? translationController;
+  final QuranAnnotationStore? annotationStore;
+  final Future<QuranNavigationTarget?> Function()? onRequestQuickJump;
 
   @override
   State<QuranSearchScreen> createState() => _QuranSearchScreenState();
@@ -112,11 +126,18 @@ class _QuranSearchScreenState extends State<QuranSearchScreen> {
           target: target,
           qpcPackSource: widget.qpcPackSource,
           qpcPackManifest: widget.qpcPackManifest,
-          initialMode:
-              widget.qpcPackSource == null
+          copyTextProvider: widget.copyTextProvider,
+          tafsirProvider: widget.tafsirProvider,
+          translationController: widget.translationController,
+          annotationStore: widget.annotationStore,
+          trackReadingProgress: false,
+          initialMode: widget.qpcPackSource == null
               ? QuranReadingMode.text
               : QuranReadingMode.paper,
+          onOpenSearch: () => Navigator.of(context).pop(),
+          onRequestQuickJump: widget.onRequestQuickJump,
         ),
+        readerSurface: true,
       ),
     );
   }

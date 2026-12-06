@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:tasbeh/features/quran/audio/application/quran_playback_request.dart';
 import 'package:tasbeh/features/quran/data/quran_core_store.dart';
 import 'package:tasbeh/features/quran/data/sqflite_quran_repository.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
@@ -79,6 +80,68 @@ void main() {
     );
     expect((await repository.getMetadata()).sourceProvider, 'Maab test suite');
   });
+
+  test(
+    'generated QPC core exposes canonical Juz, Hizb, and Rub boundaries',
+    () async {
+      final qpcDatabase = await databaseFactoryFfi.openDatabase(
+        File('quran_resources/qpc_research_core/quran_core.db').absolute.path,
+        options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+      );
+      try {
+        final qpcRepository = SqfliteQuranRepository(qpcDatabase);
+        final juzs = await qpcRepository.getJuzs();
+        expect(juzs, hasLength(30));
+        expect(
+          juzs.map((juz) => juz.number),
+          List<int>.generate(30, (i) => i + 1),
+        );
+        expect(juzs.first.startsAt, const AyahKey(1, 1));
+        expect(juzs.last.startsAt, const AyahKey(78, 1));
+        for (var index = 1; index < juzs.length; index++) {
+          expect(
+            juzs[index - 1].startsAt.compareTo(juzs[index].startsAt),
+            lessThan(0),
+          );
+        }
+
+        final lastJuz = await const QuranPlaybackRequestResolver().resolve(
+          qpcRepository,
+          const QuranPlaybackRequest.currentJuz(AyahKey(114, 6)),
+        );
+        expect(lastJuz.items.first.ayahKey, const AyahKey(78, 1));
+        expect(lastJuz.items.last.ayahKey, const AyahKey(114, 6));
+        final beforeTransition = await const QuranPlaybackRequestResolver()
+            .resolve(
+              qpcRepository,
+              const QuranPlaybackRequest.currentJuz(AyahKey(2, 141)),
+            );
+        final atTransition = await const QuranPlaybackRequestResolver().resolve(
+          qpcRepository,
+          const QuranPlaybackRequest.currentJuz(AyahKey(2, 142)),
+        );
+        expect(beforeTransition.items.first.ayahKey, const AyahKey(1, 1));
+        expect(beforeTransition.items.last.ayahKey, const AyahKey(2, 141));
+        expect(atTransition.items.first.ayahKey, const AyahKey(2, 142));
+        expect(atTransition.items.last.ayahKey, const AyahKey(2, 252));
+        final hizbs = await qpcRepository.getHizbs();
+        final rubs = await qpcRepository.getRubElHizbs();
+        expect(hizbs, hasLength(60));
+        expect(rubs, hasLength(240));
+        expect(hizbs.first.startsAt, const AyahKey(1, 1));
+        expect(rubs.first.startsAt, const AyahKey(1, 1));
+        expect(hizbs.last.startsAt, rubs[236].startsAt);
+        for (var index = 1; index < rubs.length; index++) {
+          expect(
+            rubs[index - 1].startsAt.compareTo(rubs[index].startsAt),
+            lessThan(0),
+          );
+        }
+      } finally {
+        await qpcDatabase.close();
+      }
+    },
+  );
 
   test('runtime database is physically read-only', () async {
     expect(

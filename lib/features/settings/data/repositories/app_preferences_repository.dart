@@ -15,6 +15,8 @@ class AppPreferencesRepository extends ChangeNotifier {
   static const _adhkarVibrationKey = 'adhkar_tap_vibration';
   static const _adhkarSoundKey = 'adhkar_tap_sound';
   static const _readerModeKey = 'adhkar_reader_mode';
+  static const _quranAutoFollowKey = 'quran_auto_follow';
+  static const _quranLiveTranslationKey = 'quran_live_translation';
 
   AppPreferences _value = const AppPreferences();
   Future<void>? _initialization;
@@ -44,6 +46,9 @@ class AppPreferencesRepository extends ChangeNotifier {
         (mode) => mode.name == storage.getString(_readerModeKey),
         orElse: () => WirdReaderMode.focus,
       ),
+      quranAutoFollowEnabled: storage.getBool(_quranAutoFollowKey) ?? true,
+      quranLiveTranslationVisible:
+          storage.getBool(_quranLiveTranslationKey) ?? false,
     );
     _appearanceChanges.value++;
     _adhkarFeedbackChanges.value++;
@@ -99,5 +104,19 @@ class AppPreferencesRepository extends ChangeNotifier {
     notifyListeners();
     final storage = await SharedPreferences.getInstance();
     await storage.setString(_readerModeKey, mode.name);
+  }
+
+  Future<void> setQuranAutoFollow(bool enabled) async {
+    _value = _value.copyWith(quranAutoFollowEnabled: enabled);
+    notifyListeners();
+    final storage = await SharedPreferences.getInstance();
+    await storage.setBool(_quranAutoFollowKey, enabled);
+  }
+
+  Future<void> setQuranLiveTranslationVisible(bool visible) async {
+    _value = _value.copyWith(quranLiveTranslationVisible: visible);
+    notifyListeners();
+    final storage = await SharedPreferences.getInstance();
+    await storage.setBool(_quranLiveTranslationKey, visible);
   }
 }

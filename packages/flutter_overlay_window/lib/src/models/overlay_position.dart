@@ -1,6 +1,3 @@
-import 'package:flutter/foundation.dart';
-
-@immutable
 class OverlayPosition {
   final double x;
   final double y;

@@ -70,7 +70,7 @@ class _ContinueQuranCardState extends State<_ContinueQuranCard> {
                   right: cardWidth * 0.14,
                   bottom: cardWidth * 0.045,
                   width: cardWidth * 0.38,
-                  child: const _MockQuranReadingProgress(),
+                  child: _QuranReadingProgress(position: _position),
                 ),
                 Positioned.fill(
                   child: Material(
@@ -90,8 +90,10 @@ class _ContinueQuranCardState extends State<_ContinueQuranCard> {
   }
 }
 
-class _MockQuranReadingProgress extends StatelessWidget {
-  const _MockQuranReadingProgress();
+class _QuranReadingProgress extends StatelessWidget {
+  const _QuranReadingProgress({required this.position});
+
+  final QuranReadingPosition? position;
 
   static const _fontFeatures = <FontFeature>[FontFeature('ss01', 1)];
 
@@ -112,7 +114,7 @@ class _MockQuranReadingProgress extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.center,
               child: Text(
-                'أكمل القراءة',
+                position == null ? 'ابدأ القراءة' : 'أكمل القراءة',
                 maxLines: 1,
                 textAlign: TextAlign.center,
                 style: TextStyle(
@@ -130,7 +132,14 @@ class _MockQuranReadingProgress extends StatelessWidget {
               fit: BoxFit.scaleDown,
               alignment: Alignment.center,
               child: Text(
-                'سورة البقرة • الآية 157',
+                position == null
+                    ? 'من بداية المصحف'
+                    : 'صفحة ${ArabicNumerals.integer(position!.pageNumber)}'
+                          '${position!.surahName == null
+                              ? position!.ayahKey == null
+                                    ? ''
+                                    : ' • سورة ${ArabicNumerals.integer(position!.ayahKey!.surahNumber)}'
+                              : ' • سورة ${position!.surahName}'}',
                 maxLines: 1,
                 textAlign: TextAlign.center,
                 style: TextStyle(

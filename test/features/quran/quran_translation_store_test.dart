@@ -244,12 +244,17 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(320, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
-    final shortController = await _installedController(
-      root: Directory('${fixtureRoot.path}/layout-short'),
-      source: sourceDatabase,
-      spec: testSpec,
-    );
-    addTearDown(shortController.close);
+    final shortController = (await tester.runAsync(
+      () => _installedController(
+        root: Directory('${fixtureRoot.path}/layout-short'),
+        source: sourceDatabase,
+        spec: testSpec,
+      ),
+    ))!;
+    var shortControllerClosed = false;
+    addTearDown(() async {
+      if (!shortControllerClosed) await shortController.close();
+    });
     await _pumpTranslationScreen(tester, shortController);
 
     final shortPrevious = tester.getRect(find.text('الآية السابقة'));
@@ -259,37 +264,47 @@ void main() {
     );
     final shortSource = tester.getRect(sourceFinder);
 
-      final longTranslation = List.filled(
-        20,
+    // Dispose the first screen before closing its SQLite-backed controller.
+    // Keeping the old controller mounted while installing the next fixture can
+    // leave a pending read contending with the copy/validation operation.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await tester.runAsync(shortController.close);
+    shortControllerClosed = true;
+
+    final longTranslation = List.filled(
+      20,
       'This is a long English translation used to verify independent scrolling.',
     ).join(' ');
-      final longFootnotes = List.filled(
-        12,
+    final longFootnotes = List.filled(
+      12,
       '[1] This preserved footnote remains left-to-right and scrollable.',
     ).join('\n');
-    final longDatabase = File('${fixtureRoot.path}/long-source.sqlite');
-    await sourceDatabase.copy(longDatabase.path);
-    final database = await databaseFactoryFfi.openDatabase(
-      longDatabase.path,
-      options: OpenDatabaseOptions(singleInstance: false),
-    );
-    await database.update(
-      'translations',
-      {'translation': longTranslation, 'footnotes': longFootnotes},
-      where: 'sura = ? AND aya = ?',
-      whereArgs: const [1, 5],
-    );
-    await database.close();
-    final longSpec = _copySpec(
-      testSpec,
-      size: await longDatabase.length(),
-      checksum: await _checksum(longDatabase),
-    );
-    final longController = await _installedController(
-      root: Directory('${fixtureRoot.path}/layout-long'),
-      source: longDatabase,
-      spec: longSpec,
-    );
+    final longController = (await tester.runAsync(() async {
+      final longDatabase = File('${fixtureRoot.path}/long-source.sqlite');
+      await sourceDatabase.copy(longDatabase.path);
+      final database = await databaseFactoryFfi.openDatabase(
+        longDatabase.path,
+        options: OpenDatabaseOptions(singleInstance: false),
+      );
+      await database.update(
+        'translations',
+        {'translation': longTranslation, 'footnotes': longFootnotes},
+        where: 'sura = ? AND aya = ?',
+        whereArgs: const [1, 5],
+      );
+      await database.close();
+      final longSpec = _copySpec(
+        testSpec,
+        size: await longDatabase.length(),
+        checksum: await _checksum(longDatabase),
+      );
+      return _installedController(
+        root: Directory('${fixtureRoot.path}/layout-long'),
+        source: longDatabase,
+        spec: longSpec,
+      );
+    }))!;
     addTearDown(longController.close);
     await _pumpTranslationScreen(tester, longController);
 
@@ -331,11 +346,13 @@ void main() {
   testWidgets('translation navigation uses physical RTL arrow placement', (
     tester,
   ) async {
-    final controller = await _installedController(
-      root: Directory('${fixtureRoot.path}/layout-arrows'),
-      source: sourceDatabase,
-      spec: testSpec,
-    );
+    final controller = (await tester.runAsync(
+      () => _installedController(
+        root: Directory('${fixtureRoot.path}/layout-arrows'),
+        source: sourceDatabase,
+        spec: testSpec,
+      ),
+    ))!;
     addTearDown(controller.close);
     await _pumpTranslationScreen(tester, controller);
 
@@ -404,6 +421,12 @@ Future<void> _pumpTranslationScreen(
         translationController: controller,
       ),
     ),
+  );
+  // sqflite_common_ffi completes on a real isolate rather than FakeAsync's
+  // clock, so give the repository read a bounded real-time turn before
+  // rendering the resulting translation content.
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 100)),
   );
   for (var frame = 0; frame < 10; frame++) {
     await tester.pump(const Duration(milliseconds: 50));

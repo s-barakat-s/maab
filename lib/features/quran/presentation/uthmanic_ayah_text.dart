@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
+import 'package:tasbeh/features/quran/application/quran_build_mode.dart';
 
 /// The verified KFGQPC Uthmanic Script HAFS Regular v2.0 research asset.
 abstract final class KfgqpcUthmanicHafsFont {
@@ -16,7 +17,7 @@ abstract final class KfgqpcUthmanicHafsFont {
   static Future<void>? _loadFuture;
 
   static Future<void> load() {
-    if (kReleaseMode) {
+    if (kReleaseMode && !isPrivateQuranQaBuild) {
       throw StateError(
         'KFGQPC Uthmanic Hafs is not approved for Release asset staging.',
       );

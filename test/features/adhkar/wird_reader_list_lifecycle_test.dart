@@ -83,9 +83,8 @@ void main() {
     final category = _focusCategory();
     await tester.pumpWidget(_readerApp(category));
     await tester.pumpAndSettle();
-    final origin = find.byKey(
-      const ValueKey('dhikr-details-focus-details-test-focus-three'),
-    );
+    final origin = find.text('ذكر يقال ثلاث مرات');
+    expect(origin, findsOneWidget);
 
     await tester.longPress(origin);
     await tester.pumpAndSettle();
@@ -113,9 +112,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, -300));
     await tester.pumpAndSettle();
-    final origin = find.byKey(
-      const ValueKey('dhikr-details-reading-scroll-test-reading-2'),
-    );
+    final origin = find.text('ذكر مقروء رقم 3 لاختبار موضع التمرير');
     expect(origin, findsOneWidget);
     final scrollable = find.byType(Scrollable).first;
     final before = tester.state<ScrollableState>(scrollable).position.pixels;
@@ -262,7 +259,7 @@ AdhkarCategory _readingCategory() => AdhkarCategory(
       id: 'reading-$index',
       order: index + 1,
       category: 'reading-scroll-test',
-      text: 'ذكر مقروء لاختبار موضع التمرير',
+      text: 'ذكر مقروء رقم ${index + 1} لاختبار موضع التمرير',
       repeatCount: 1,
       entryType: DhikrEntryType.single,
     ),

@@ -172,9 +172,19 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tap on morning_adhkar row (أذكار الصباح)
-        await tester.drag(find.byType(Scrollable).first, const Offset(0, -800));
-        await tester.pumpAndSettle();
-        await tester.tap(find.bySemanticsLabel('تسجيل منجز').first);
+        final completeActions = find.bySemanticsLabel('تسجيل منجز');
+        for (var attempt = 0;
+            attempt < 6 && completeActions.evaluate().isEmpty;
+            attempt += 1) {
+          await tester.drag(
+            find.byType(Scrollable).first,
+            const Offset(0, -200),
+          );
+          await tester.pumpAndSettle();
+        }
+        final completeAction = completeActions.first;
+        await tester.ensureVisible(completeAction);
+        await tester.tap(completeAction);
         await tester.pumpAndSettle();
 
         // Confirmation dialog appears
@@ -192,7 +202,9 @@ void main() {
         );
 
         // Tap again on morning_adhkar row
-        await tester.tap(find.bySemanticsLabel('إلغاء الإنجاز').first);
+        final undoAction = find.bySemanticsLabel('إلغاء الإنجاز').first;
+        await tester.ensureVisible(undoAction);
+        await tester.tap(undoAction);
         await tester.pumpAndSettle();
 
         // Dialog does NOT appear; task is immediately unchecked

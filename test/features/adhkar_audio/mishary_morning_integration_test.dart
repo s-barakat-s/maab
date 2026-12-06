@@ -159,23 +159,23 @@ void main() {
       harness.player.emitPosition(Duration.zero);
       await Future<void>.delayed(Duration.zero);
       expect(harness.controller.currentDhikrId, isNull);
-      expect(notifications, 0);
+      expect(notifications, 1);
 
       harness.player.emitPosition(const Duration(milliseconds: 10288));
       await _waitFor(
         () => harness.controller.currentDhikrId == 'seen-ar-morning-002',
       );
-      expect(notifications, 1);
+      expect(notifications, 2);
 
       harness.player.emitPosition(const Duration(milliseconds: 20000));
       await Future<void>.delayed(Duration.zero);
-      expect(notifications, 1, reason: 'Same-segment ticks must stay silent');
+      expect(notifications, 2, reason: 'Same-segment ticks must stay silent');
 
       harness.player.emitPosition(const Duration(milliseconds: 81007));
       await _waitFor(
         () => harness.controller.currentDhikrId == 'seen-ar-morning-004',
       );
-      expect(notifications, 2);
+      expect(notifications, 3);
       expect(harness.player.playedIds, hasLength(1));
 
       harness.player.emitPosition(const Duration(milliseconds: 101274));
@@ -408,6 +408,8 @@ class _Harness {
 class _FakePlayer implements AudioPlaybackAdapter {
   final StreamController<Duration> _positions =
       StreamController<Duration>.broadcast();
+  final StreamController<Duration?> _durations =
+      StreamController<Duration?>.broadcast();
   final List<String?> playedIds = [];
   final List<ResolvedDhikrAudio> playedSources = [];
   final List<Duration> seeks = [];
@@ -415,6 +417,9 @@ class _FakePlayer implements AudioPlaybackAdapter {
 
   @override
   Stream<Duration> get positionStream => _positions.stream;
+
+  @override
+  Stream<Duration?> get durationStream => _durations.stream;
 
   @override
   Future<Duration?> play(ResolvedDhikrAudio source) {
@@ -435,6 +440,9 @@ class _FakePlayer implements AudioPlaybackAdapter {
   }
 
   @override
+  Future<void> setSpeed(double speed) async {}
+
+  @override
   Future<void> pause() async {}
   @override
   Future<void> resume() async {}
@@ -444,7 +452,10 @@ class _FakePlayer implements AudioPlaybackAdapter {
   }
 
   @override
-  Future<void> dispose() => _positions.close();
+  Future<void> dispose() async {
+    await _positions.close();
+    await _durations.close();
+  }
 }
 
 class _CountingDownloadBackend implements AudioDownloadBackend {

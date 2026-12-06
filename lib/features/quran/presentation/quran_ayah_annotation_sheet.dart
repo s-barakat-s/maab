@@ -11,11 +11,13 @@ final class QuranAyahAnnotationEdit {
     required this.colorId,
     required this.colorChanged,
     required this.note,
+    required this.highlightOpacity,
   });
 
   final QuranHighlightColorId? colorId;
   final bool colorChanged;
   final String? note;
+  final double highlightOpacity;
 }
 
 Future<QuranAyahAnnotationEdit?> showQuranAyahAnnotationSheet(
@@ -25,6 +27,7 @@ Future<QuranAyahAnnotationEdit?> showQuranAyahAnnotationSheet(
   QuranHighlightColorId? initialColor,
   bool mixedInitialColors = false,
   String? initialNote,
+  double initialOpacity = .32,
 }) => showModalBottomSheet<QuranAyahAnnotationEdit>(
   context: context,
   isScrollControlled: true,
@@ -36,6 +39,7 @@ Future<QuranAyahAnnotationEdit?> showQuranAyahAnnotationSheet(
     initialColor: initialColor,
     mixedInitialColors: mixedInitialColors,
     initialNote: initialNote,
+    initialOpacity: initialOpacity,
   ),
 );
 
@@ -46,6 +50,7 @@ final class _QuranAyahAnnotationSheet extends StatefulWidget {
     required this.initialColor,
     required this.mixedInitialColors,
     required this.initialNote,
+    required this.initialOpacity,
   });
 
   final List<QuranAyah> ayahs;
@@ -53,6 +58,7 @@ final class _QuranAyahAnnotationSheet extends StatefulWidget {
   final QuranHighlightColorId? initialColor;
   final bool mixedInitialColors;
   final String? initialNote;
+  final double initialOpacity;
 
   @override
   State<_QuranAyahAnnotationSheet> createState() =>
@@ -67,17 +73,20 @@ final class _QuranAyahAnnotationSheetState
   late QuranHighlightColorId? _selectedColor;
   var _colorTouched = false;
   var _closingAfterConfirmation = false;
+  late double _highlightOpacity;
 
   bool get _isSingleAyah => widget.ayahs.length == 1;
 
   bool get _isDirty =>
       _colorTouched ||
+      _highlightOpacity != widget.initialOpacity ||
       (_isSingleAyah && _noteController.text != (widget.initialNote ?? ''));
 
   @override
   void initState() {
     super.initState();
     _selectedColor = widget.initialColor;
+    _highlightOpacity = widget.initialOpacity;
     _noteController = TextEditingController(text: widget.initialNote);
   }
 
@@ -124,6 +133,7 @@ final class _QuranAyahAnnotationSheetState
         colorId: _selectedColor,
         colorChanged: _colorTouched || !widget.mixedInitialColors,
         note: rawNote.trim().isEmpty ? null : rawNote,
+        highlightOpacity: _highlightOpacity,
       ),
     );
   }
@@ -146,11 +156,9 @@ final class _QuranAyahAnnotationSheetState
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final viewInsets = MediaQuery.viewInsetsOf(context).bottom;
-    final availableHeight =
-        (MediaQuery.sizeOf(context).height - viewInsets).clamp(
-          240.0,
-          MediaQuery.sizeOf(context).height,
-        ).toDouble();
+    final availableHeight = (MediaQuery.sizeOf(context).height - viewInsets)
+        .clamp(240.0, MediaQuery.sizeOf(context).height)
+        .toDouble();
     return PopScope(
       canPop: !_isDirty || _closingAfterConfirmation,
       onPopInvokedWithResult: (didPop, _) {
@@ -244,6 +252,27 @@ final class _QuranAyahAnnotationSheetState
                               ),
                             ),
                           ),
+                          if (_selectedColor != null) ...[
+                            const SizedBox(height: 18),
+                            Text(
+                              'شدة اللون',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(
+                                    fontFamily: AppFonts.thmanyahSans,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            Slider(
+                              key: const ValueKey('annotation-opacity-slider'),
+                              value: _highlightOpacity.clamp(.12, .65),
+                              min: .12,
+                              max: .65,
+                              divisions: 10,
+                              label: '${(_highlightOpacity * 100).round()}٪',
+                              onChanged: (value) =>
+                                  setState(() => _highlightOpacity = value),
+                            ),
+                          ],
                           const SizedBox(height: 22),
                           Text(
                             'تمييز الآية',
@@ -329,8 +358,7 @@ final class _QuranAyahAnnotationSheetState
                               ),
                               onChanged: (_) => setState(() {}),
                               decoration: const InputDecoration(
-                                hintText:
-                                    'اكتب تأملك أو ملاحظتك على الآية...',
+                                hintText: 'اكتب تأملك أو ملاحظتك على الآية...',
                                 border: OutlineInputBorder(),
                               ),
                             )
@@ -417,19 +445,7 @@ const _ayahHighlightChoices = [
     'أصفر هادئ',
     Color(0xFFE9C75A),
   ),
-  _HighlightChoice(
-    QuranHighlightColorId.green,
-    'أخضر هادئ',
-    Color(0xFF86B58A),
-  ),
-  _HighlightChoice(
-    QuranHighlightColorId.blue,
-    'أزرق هادئ',
-    Color(0xFF7EAAC7),
-  ),
-  _HighlightChoice(
-    QuranHighlightColorId.pink,
-    'وردي هادئ',
-    Color(0xFFD9A0AD),
-  ),
+  _HighlightChoice(QuranHighlightColorId.green, 'أخضر هادئ', Color(0xFF86B58A)),
+  _HighlightChoice(QuranHighlightColorId.blue, 'أزرق هادئ', Color(0xFF7EAAC7)),
+  _HighlightChoice(QuranHighlightColorId.pink, 'وردي هادئ', Color(0xFFD9A0AD)),
 ];

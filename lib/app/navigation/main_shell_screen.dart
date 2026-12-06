@@ -21,6 +21,23 @@ import 'package:tasbeh/features/adhkar/presentation/screens/wird_reader_screen.d
 import 'package:tasbeh/features/home/presentation/home_screen.dart';
 import 'package:tasbeh/features/quran/presentation/quran_index_screen.dart';
 import 'package:tasbeh/features/quran/presentation/dev_research_quran_entry.dart';
+import 'package:tasbeh/features/quran/presentation/quran_routes.dart';
+import 'package:tasbeh/features/quran/application/mushaf/dev_research_qpc_v4_runtime.dart';
+import 'package:tasbeh/features/quran/application/quran_build_mode.dart';
+import 'package:tasbeh/features/quran/application/quran_performance_trace.dart';
+import 'package:tasbeh/features/quran/domain/personal/quran_personal_models.dart';
+import 'package:tasbeh/app/audio/presentation/application_player.dart';
+
+/// Presents Quran content above the top-level shell so its tab bar is never
+/// part of the reader's application content area.
+Future<T?> pushQuranAboveMainShell<T>(
+  BuildContext context,
+  Widget entry, {
+  bool readerSurface = false,
+}) => Navigator.of(
+  context,
+  rootNavigator: true,
+).push<T>(quranFadeRoute((_) => entry, readerSurface: readerSurface));
 
 /// Owns the five top-level destinations and cross-feature navigation only.
 class MainShellScreen extends StatefulWidget {
@@ -29,6 +46,7 @@ class MainShellScreen extends StatefulWidget {
     required this.onAdhkarVibrationChanged,
     required this.adhkarSoundEnabled,
     required this.onAdhkarSoundChanged,
+    this.quranEntryBuilder,
     super.key,
   });
 
@@ -36,6 +54,9 @@ class MainShellScreen extends StatefulWidget {
   final ValueChanged<bool> onAdhkarVibrationChanged;
   final bool adhkarSoundEnabled;
   final ValueChanged<bool> onAdhkarSoundChanged;
+
+  @visibleForTesting
+  final Widget Function(QuranReadingPosition? position)? quranEntryBuilder;
 
   @override
   State<MainShellScreen> createState() => _MainShellScreenState();
@@ -49,6 +70,7 @@ class _MainShellScreenState extends State<MainShellScreen>
   int _tabIndex = 0;
   bool _tasbeehInitialized = false;
   final _visitedTabs = <int>{0};
+  int _homeRefreshGeneration = 0;
 
   @override
   void initState() {
@@ -57,13 +79,35 @@ class _MainShellScreenState extends State<MainShellScreen>
     TasbeehAppScope.ensureInitialized().then((_) {
       _tasbeehInitialized = true;
     });
+    // Quran Core preparation starts only after the shell's first presented
+    // frame (Home's first frame) and is fire-and-forget: nothing in the UI
+    // awaits it, so startup, Home rendering and the startup intro are never
+    // delayed. A Quran entry tapped while preparation is still running joins
+    // the same single-flight initialization.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) DevResearchQpcV4RuntimeScope.beginOpportunisticPreparation();
+    });
   }
 
   void _selectTab(int index) {
+    final isWarmQuranReopen =
+        index == 2 && _tabIndex != 2 && _visitedTabs.contains(2);
+    if (index == 2 && _tabIndex != 2) {
+      QuranPerformanceTrace.beginIndex('quran-tab-selected');
+      QuranPerformanceTrace.index('navigation-request');
+    }
     setState(() {
+      if (index == 0 && _tabIndex != 0) _homeRefreshGeneration++;
       _tabIndex = index;
       _visitedTabs.add(index);
     });
+    if (isWarmQuranReopen) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          QuranPerformanceTrace.finishIndex('warm-hub-visible-frame');
+        }
+      });
+    }
   }
 
   Future<void> _ensureTasbeehInitialized() =>
@@ -212,47 +256,74 @@ class _MainShellScreenState extends State<MainShellScreen>
       return;
     }
     await Navigator.of(context).push<void>(
-  PageRouteBuilder(
-    transitionDuration: const Duration(milliseconds: 180),
-    reverseTransitionDuration: const Duration(milliseconds: 160),
-    pageBuilder: (context, animation, secondaryAnimation) {
-      return AppDecorativeBackground(
-        child: WirdReaderScreen(
-          category: category,
-          vibrationEnabled: widget.adhkarVibrationEnabled,
-          soundEnabled: widget.adhkarSoundEnabled,
-        ),
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 160),
+        pageBuilder: (context, animation, secondaryAnimation) {
+          return AppDecorativeBackground(
+            child: WirdReaderScreen(
+              category: category,
+              vibrationEnabled: widget.adhkarVibrationEnabled,
+              soundEnabled: widget.adhkarSoundEnabled,
+            ),
+          );
+        },
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOut,
+              reverseCurve: Curves.easeIn,
+            ),
+            child: child,
+          );
+        },
+      ),
+    );
+  }
+
+  Future<void> _openQuran(QuranReadingPosition? position) async {
+    if (position == null) {
+      QuranPerformanceTrace.beginIndex('home-quran-open');
+      QuranPerformanceTrace.index('navigation-request');
+    } else {
+      QuranPerformanceTrace.beginReader(
+        pageNumber: position.pageNumber,
+        trigger: 'home-continue',
       );
-    },
-    transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      return FadeTransition(
-        opacity: CurvedAnimation(
-          parent: animation,
-          curve: Curves.easeOut,
-          reverseCurve: Curves.easeIn,
-        ),
-        child: child,
-      );
-    },
-  ),
-);
+      QuranPerformanceTrace.reader('navigation-request');
+    }
+    final entry =
+        widget.quranEntryBuilder?.call(position) ??
+        (!kReleaseMode || isPrivateQuranQaBuild
+            ? DevResearchQuranEntry(initialPosition: position)
+            : QuranIndexScreen(initialPosition: position));
+    await pushQuranAboveMainShell<void>(
+      context,
+      entry,
+      readerSurface: position != null,
+    );
+    if (!mounted) return;
+    setState(() => _homeRefreshGeneration++);
   }
 
   @override
   Widget build(BuildContext context) {
     final pages = [
       HomeScreen(
+        key: ValueKey('home-$_homeRefreshGeneration'),
         onOpenTasbeeh: _openTasbeeh,
         onOpenAdhkar: _openAdhkarReader,
         onOpenJourney: _openJourney,
         onOpenPrayerTimes: () => _selectTab(3),
         onOpenMore: () => _selectTab(4),
+        onOpenQuran: _openQuran,
       ),
       AdhkarCategoriesScreen(
         vibrationEnabled: widget.adhkarVibrationEnabled,
         soundEnabled: widget.adhkarSoundEnabled,
       ),
-      !kReleaseMode
+      !kReleaseMode || isPrivateQuranQaBuild
           ? const DevResearchQuranEntry()
           : const QuranIndexScreen(),
       const AppPlaceholderScreen(
@@ -264,51 +335,66 @@ class _MainShellScreenState extends State<MainShellScreen>
     ];
 
     final dark = Theme.of(context).brightness == Brightness.dark;
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle(
-        statusBarColor: Colors.transparent,
-        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
-        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
-        systemNavigationBarColor: Colors.transparent,
-        systemNavigationBarIconBrightness: dark
-            ? Brightness.light
-            : Brightness.dark,
-      ),
-      child: Scaffold(
-        extendBody: true,
-        backgroundColor: Colors.transparent,
-        body: Stack(
-          children: [
-            Positioned.fill(
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 94),
-                child: IndexedStack(
-                  index: _tabIndex,
+    return PopScope(
+      canPop: _tabIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _tabIndex != 0) _selectTab(0);
+      },
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle(
+          statusBarColor: Colors.transparent,
+          statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+          statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+          systemNavigationBarColor: Colors.transparent,
+          systemNavigationBarIconBrightness: dark
+              ? Brightness.light
+              : Brightness.dark,
+        ),
+        child: Scaffold(
+          extendBody: true,
+          backgroundColor: Colors.transparent,
+          body: Stack(
+            children: [
+              Positioned.fill(
+                child: Column(
                   children: [
-                    for (var index = 0; index < pages.length; index++)
-                      TickerMode(
-                        enabled: index == _tabIndex,
-                        child: _visitedTabs.contains(index)
-                            ? pages[index]
-                            : const SizedBox.shrink(),
+                    Expanded(
+                      child: IndexedStack(
+                        index: _tabIndex,
+                        children: [
+                          for (var index = 0; index < pages.length; index++)
+                            TickerMode(
+                              enabled: index == _tabIndex,
+                              child: _visitedTabs.contains(index)
+                                  ? pages[index]
+                                  : const SizedBox.shrink(),
+                            ),
+                        ],
                       ),
+                    ),
+                    SizedBox(
+                      height:
+                          96 +
+                          MediaQuery.paddingOf(context).bottom +
+                          ApplicationPlayerOverlay.bottomInsetOf(context),
+                    ),
                   ],
                 ),
               ),
-            ),
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 16,
-              child: SafeArea(
-                top: false,
-                child: AppBottomNavBar(
-                  currentIndex: _tabIndex,
-                  onChanged: _selectTab,
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 16,
+                child: SafeArea(
+                  top: false,
+                  child: AppBottomNavBar(
+                    currentIndex: _tabIndex,
+                    onChanged: _selectTab,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

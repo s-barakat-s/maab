@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:tasbeh/app/audio/application_media_runtime.dart';
+import 'package:tasbeh/app/audio/presentation/application_player.dart';
 import 'package:tasbeh/app/navigation/main_shell_screen.dart';
 import 'package:tasbeh/app/widgets/rafiqi_startup_intro.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
@@ -14,6 +16,7 @@ class TasbeehApp extends StatefulWidget {
 
 class _TasbeehAppState extends State<TasbeehApp> {
   final _preferences = AppPreferencesRepository.instance;
+  final _playerNavigationObserver = ApplicationPlayerNavigatorObserver();
 
   @override
   void initState() {
@@ -29,6 +32,7 @@ class _TasbeehAppState extends State<TasbeehApp> {
   @override
   void dispose() {
     _preferences.appearanceChanges.removeListener(_onAppearanceChanged);
+    _playerNavigationObserver.dispose();
     super.dispose();
   }
 
@@ -47,11 +51,16 @@ class _TasbeehAppState extends State<TasbeehApp> {
         brightness: Brightness.dark,
       ),
       themeMode: preferences.themeMode,
+      navigatorObservers: [_playerNavigationObserver],
       builder: (context, child) => RafiqiStartupIntro(
         child: AppDecorativeBackground(
           child: Directionality(
             textDirection: TextDirection.rtl,
-            child: child ?? const SizedBox.shrink(),
+            child: ApplicationPlayerOverlay(
+              controller: ApplicationMediaRuntime.instance.controller,
+              navigationObserver: _playerNavigationObserver,
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),

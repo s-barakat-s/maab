@@ -40,6 +40,13 @@ final class HttpQuranTranslationDownloadClient
       final response = await request.close();
       if (response.statusCode != HttpStatus.ok) {
         await response.drain<void>();
+        if (response.statusCode == HttpStatus.notFound ||
+            response.statusCode == HttpStatus.gone) {
+          throw QuranTranslationException(
+            QuranTranslationFailureKind.unavailable,
+            'The configured translation version is unavailable.',
+          );
+        }
         throw HttpException(
           'QuranEnc returned HTTP ${response.statusCode}',
           uri: uri,

@@ -40,14 +40,14 @@ final QuranTranslationPackageSpec rowwadEnglishTranslation =
       title: 'English Translation - Rowwad Translation Center',
       publisher: 'Rowwad Translation Center',
       sourceName: 'QuranEnc',
-      sourceVersion: '1.0.19',
-      sourceLastUpdatedUtc: DateTime.utc(2026, 3, 12, 20, 45, 25),
+      sourceVersion: '1.0.21',
+      sourceLastUpdatedUtc: DateTime.utc(2026, 11, 9),
       downloadUri: Uri.parse(
         'https://quranenc.com/downloads/sqlite/english_rwwad.sqlite',
       ),
-      downloadSizeBytes: 1245184,
+      downloadSizeBytes: 1277952,
       sourceSha256:
-          '77e2ede3d8e6d6b5c6e16ff78eda2d2b6cc0a6b7489c94a5dde4f7481f5fdee8',
+          '9ec339776c3a2bdab7dbd922d99ffd14a9e0699d62fca98741207ae73916524a',
       expectedAyahCounts: const [
         7,
         286,

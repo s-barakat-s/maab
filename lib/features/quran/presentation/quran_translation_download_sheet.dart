@@ -148,5 +148,7 @@ String _failureMessage(QuranTranslationFailureKind? kind) => switch (kind) {
     'لم يجتز الملف فحص السلامة. لم يتم تثبيت أي محتوى غير موثوق.',
   QuranTranslationFailureKind.network =>
     'تعذر التنزيل. تحقق من الاتصال بالإنترنت ثم حاول مجددًا.',
+  QuranTranslationFailureKind.unavailable =>
+    'إصدار الترجمة المحدد غير متاح حاليًا لدى المصدر. حاول لاحقًا.',
   _ => 'تعذر تجهيز الترجمة. حاول مجددًا.',
 };

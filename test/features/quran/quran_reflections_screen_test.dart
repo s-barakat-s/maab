@@ -34,17 +34,19 @@ void main() {
     );
 
     expect(
-      filterQuranReflections(
-        [note, highlight, both],
-        QuranReflectionFilter.notes,
-      ),
+      filterQuranReflections([
+        note,
+        highlight,
+        both,
+      ], QuranReflectionFilter.notes),
       [note, both],
     );
     expect(
-      filterQuranReflections(
-        [note, highlight, both],
-        QuranReflectionFilter.highlights,
-      ),
+      filterQuranReflections([
+        note,
+        highlight,
+        both,
+      ], QuranReflectionFilter.highlights),
       [highlight, both],
     );
   });
@@ -102,19 +104,84 @@ void main() {
       tester.getRect(noteText).top,
       greaterThan(tester.getRect(ayahText).bottom),
     );
-    expect(
-      tester.widget<Text>(noteText).textDirection,
-      TextDirection.rtl,
-    );
-    expect(
-      find.byKey(const ValueKey('reflection-color-1:5')),
-      findsOneWidget,
-    );
+    expect(tester.widget<Text>(noteText).textDirection, TextDirection.rtl);
+    expect(find.byKey(const ValueKey('reflection-color-1:5')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('reflection-1:5')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(result, '1:5');
   });
+
+  testWidgets(
+    'persisted note edits and deletes reload without setState errors',
+    (tester) async {
+      final store = QuranAnnotationStore();
+      final annotation = _annotation(const AyahKey(1, 5), note: 'قبل التعديل');
+      QuranAnnotation? persisted = annotation;
+      var loads = 0;
+      Future<List<QuranReflectionEntry>> loadEntries() async {
+        loads += 1;
+        if (loads >= 3) return const [];
+        final note = loads == 1 ? 'قبل التعديل' : 'بعد التعديل';
+        return [
+          QuranReflectionEntry(
+            annotation: annotation.copyWith(comment: note),
+            surahName: 'الفاتحة',
+            ayahText: 'إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ',
+          ),
+        ];
+      }
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: QuranReflectionsScreen(
+            repository: _FakeRepository(),
+            store: store,
+            notesOnly: true,
+            entryLoader: loadEntries,
+            annotationUpserter: (annotation) async {
+              persisted = annotation;
+            },
+            annotationDeleter: (id) async {
+              expect(id, annotation.id);
+              persisted = null;
+            },
+          ),
+        ),
+      );
+      await _pumpUntilFound(tester, find.text('قبل التعديل'));
+
+      await tester.tap(find.byTooltip('إدارة الملاحظة'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('تعديل'));
+      await tester.pumpAndSettle();
+      final field = find.byType(TextFormField);
+      await tester.enterText(field, 'بعد التعديل');
+      await tester.tap(find.widgetWithText(FilledButton, 'حفظ'));
+      for (var attempt = 0; attempt < 40; attempt++) {
+        await tester.pump(const Duration(milliseconds: 50));
+        if (find.byType(AlertDialog).evaluate().isEmpty) break;
+      }
+      await _pumpUntilFound(tester, find.text('بعد التعديل'));
+      expect(persisted?.comment, 'بعد التعديل');
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byTooltip('إدارة الملاحظة'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حذف'));
+      await _pumpUntilFound(tester, find.text('لا توجد ملاحظات محفوظة بعد.'));
+      expect(persisted, isNull);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}
+
+Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {
+  for (var attempt = 0; attempt < 40 && finder.evaluate().isEmpty; attempt++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+  expect(finder, findsOneWidget);
 }
 
 final class _FakeRepository extends Fake implements QuranRepository {

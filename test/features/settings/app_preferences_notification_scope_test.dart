@@ -44,4 +44,25 @@ void main() {
     await repository.setDarkMode(repository.value.themeMode != ThemeMode.dark);
     expect((appearance, feedback, readerMode), (2, 1, 1));
   });
+
+  test(
+    'Quran display preferences persist without touching audio controls',
+    () async {
+      final repository = AppPreferencesRepository.instance;
+      await repository.initialize();
+      final vibration = repository.value.adhkarVibrationEnabled;
+      final sound = repository.value.adhkarSoundEnabled;
+
+      await repository.setQuranAutoFollow(false);
+      await repository.setQuranLiveTranslationVisible(true);
+
+      final storage = await SharedPreferences.getInstance();
+      expect(storage.getBool('quran_auto_follow'), isFalse);
+      expect(storage.getBool('quran_live_translation'), isTrue);
+      expect(repository.value.quranAutoFollowEnabled, isFalse);
+      expect(repository.value.quranLiveTranslationVisible, isTrue);
+      expect(repository.value.adhkarVibrationEnabled, vibration);
+      expect(repository.value.adhkarSoundEnabled, sound);
+    },
+  );
 }

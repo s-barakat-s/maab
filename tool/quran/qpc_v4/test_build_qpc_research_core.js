@@ -2,10 +2,14 @@
 
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
+const fs = require('node:fs');
+const path = require('node:path');
 const test = require('node:test');
 
 const {
   COMMIT,
+  HAFS_RUB_START_GLOBAL_IDS,
+  JUZ_STARTS,
   REPOSITORY,
   SourceValidationError,
   buildResearchDataset,
@@ -64,6 +68,56 @@ test('preserves Quran tokens, joins with U+0020, and excludes numeric markers', 
   assert.deepEqual(dataset.hizb_boundaries, []);
   assert.deepEqual(dataset.rub_el_hizb_boundaries, []);
   assert.deepEqual(dataset.sajdah_markers, []);
+});
+
+test('ships the same complete canonical 30-Juz starts used by the QPC runtime', () => {
+  assert.equal(JUZ_STARTS.length, 30);
+  assert.deepEqual(JUZ_STARTS[0], [1, 1]);
+  assert.deepEqual(JUZ_STARTS[29], [78, 1]);
+  for (let index = 1; index < JUZ_STARTS.length; index += 1) {
+    const previous = JUZ_STARTS[index - 1];
+    const current = JUZ_STARTS[index];
+    assert.ok(current[0] > previous[0] || (current[0] === previous[0] && current[1] > previous[1]));
+  }
+  const runtimeSource = fs.readFileSync(
+    path.resolve(__dirname, '../../../lib/features/quran/application/mushaf/qpc_v4_tajweed_pack_source.dart'),
+    'utf8',
+  );
+  const runtimeStarts = [...runtimeSource.matchAll(/AyahKey\((\d+), (\d+)\),/g)]
+    .slice(-30)
+    .map((match) => [Number(match[1]), Number(match[2])]);
+  assert.deepEqual(JUZ_STARTS, runtimeStarts);
+});
+
+test('ships 240 strictly ordered authenticated Hafs quarter starts', () => {
+  assert.equal(HAFS_RUB_START_GLOBAL_IDS.length, 240);
+  assert.equal(HAFS_RUB_START_GLOBAL_IDS[0], 1);
+  assert.equal(HAFS_RUB_START_GLOBAL_IDS.at(-1), 6155);
+  for (let index = 1; index < HAFS_RUB_START_GLOBAL_IDS.length; index += 1) {
+    assert.ok(HAFS_RUB_START_GLOBAL_IDS[index] > HAFS_RUB_START_GLOBAL_IDS[index - 1]);
+  }
+});
+
+test('derives one Hizb start from every four Rub starts', () => {
+  const dataset = buildResearchDataset({
+    ...inputs(),
+    rubStartGlobalIds: [1, 2, 3],
+  });
+  assert.equal(dataset.rub_el_hizb_boundaries.length, 3);
+  assert.equal(dataset.hizb_boundaries.length, 1);
+  assert.deepEqual(dataset.hizb_boundaries[0], {
+    number: 1,
+    surah_number: 1,
+    ayah_number: 1,
+  });
+});
+
+test('emits numbered Juz boundaries when the authoritative starts are supplied', () => {
+  const dataset = buildResearchDataset({ ...inputs(), juzStarts: [[1, 1], [2, 1]] });
+  assert.deepEqual(dataset.juz_boundaries, [
+    { number: 1, surah_number: 1, ayah_number: 1 },
+    { number: 2, surah_number: 2, ayah_number: 1 },
+  ]);
 });
 
 test('rejects malformed locations', () => {

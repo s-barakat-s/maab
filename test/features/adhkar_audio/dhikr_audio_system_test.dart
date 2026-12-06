@@ -228,6 +228,150 @@ void main() {
     expect(harness.controller.currentDhikrId, 'd2');
   });
 
+  test('previous at the first item keeps the current item', () async {
+    final harness = await _harness(manifests, files);
+    await harness.controller.playAll(
+      collectionId: 'morning',
+      items: [_item('d1'), _item('d2')],
+    );
+    await _waitFor(() => harness.controller.currentDhikrId == 'd1');
+
+    await harness.controller.skipToPrevious();
+
+    expect(harness.controller.currentDhikrId, 'd1');
+    expect(harness.player.playedIds, ['d1']);
+  });
+
+  test('previous from a middle item restarts the prior item', () async {
+    final harness = await _harness(manifests, files);
+    await harness.controller.playAll(
+      collectionId: 'morning',
+      items: [_item('d1'), _item('d2')],
+    );
+    await _waitFor(() => harness.controller.currentDhikrId == 'd1');
+    harness.player.completeCurrent(const Duration(seconds: 1));
+    await _waitFor(() => harness.controller.currentDhikrId == 'd2');
+
+    await harness.controller.skipToPrevious();
+    await _waitFor(() => harness.player.playedIds.length == 3);
+
+    expect(harness.controller.currentDhikrId, 'd1');
+    expect(harness.player.playedIds, ['d1', 'd2', 'd1']);
+  });
+
+  test('next at the last item stops at the existing queue boundary', () async {
+    final harness = await _harness(manifests, files);
+    await harness.controller.playOne(
+      collectionId: 'morning',
+      item: _item('d1'),
+    );
+    await _waitFor(() => harness.controller.currentDhikrId == 'd1');
+
+    await harness.controller.skip();
+
+    expect(harness.controller.status, DhikrPlaybackStatus.stopped);
+    expect(harness.controller.currentDhikrId, isNull);
+  });
+
+  test('seek clamps to loaded playable bounds', () async {
+    final harness = await _harness(manifests, files);
+    await harness.controller.playOne(
+      collectionId: 'morning',
+      item: _item('d1'),
+    );
+    await _waitFor(() => harness.controller.currentDhikrId == 'd1');
+    harness.player.emitDuration(const Duration(seconds: 10));
+    await _waitFor(
+      () => harness.controller.duration == const Duration(seconds: 10),
+    );
+
+    await harness.controller.seekCurrent(const Duration(seconds: 3));
+    await harness.controller.seekCurrent(const Duration(seconds: 30));
+    await harness.controller.seekCurrent(const Duration(seconds: -2));
+
+    expect(harness.player.seeks, [
+      const Duration(seconds: 3),
+      const Duration(seconds: 10),
+      Duration.zero,
+    ]);
+  });
+
+  test('seek before source initialization is ignored safely', () async {
+    final harness = await _harness(manifests, files);
+
+    await harness.controller.seekCurrent(const Duration(seconds: 3));
+
+    expect(harness.player.seeks, isEmpty);
+  });
+
+  test(
+    'seek within a clipped source uses segment-relative coordinates',
+    () async {
+      final clipCollection = ReciterCollectionAudio(
+        collectionId: 'morning',
+        sources: [
+          DhikrAudioClip(
+            dhikrId: 'd1',
+            collectionAudio: const CollectionAudio(
+              id: 'chapter',
+              remoteUrl: 'https://example.invalid/chapter.mp3',
+            ),
+            start: const Duration(seconds: 4),
+            end: const Duration(seconds: 11),
+          ),
+        ],
+      );
+      final clipManifests = DhikrAudioManifestRepository(
+        manifests: [
+          DhikrReciterManifest(
+            reciter: manifests.reciters.first,
+            collections: {'morning': clipCollection},
+          ),
+        ],
+      );
+      final file = await files.fileFor(
+        reciterId: 'full',
+        collectionId: 'morning',
+        source: clipCollection.sources.single,
+      );
+      await file.create(recursive: true);
+      await file.writeAsBytes([1]);
+      final harness = await _harness(clipManifests, files);
+      await harness.controller.playOne(
+        collectionId: 'morning',
+        item: _item('d1'),
+      );
+      await _waitFor(() => harness.controller.currentDhikrId == 'd1');
+
+      await harness.controller.seekCurrent(const Duration(seconds: 3));
+      await harness.controller.seekCurrent(const Duration(seconds: 20));
+
+      expect(harness.controller.mediaDuration, const Duration(seconds: 7));
+      expect(harness.player.seeks, [
+        const Duration(seconds: 3),
+        const Duration(seconds: 7),
+      ]);
+    },
+  );
+
+  test('speed validates and persists while advancing between items', () async {
+    final harness = await _harness(manifests, files);
+    await harness.controller.playAll(
+      collectionId: 'morning',
+      items: [_item('d1'), _item('d2')],
+    );
+    await _waitFor(() => harness.controller.currentDhikrId == 'd1');
+
+    await harness.controller.setSpeed(1.5);
+    await harness.controller.setSpeed(1.1);
+    harness.player.completeCurrent(const Duration(seconds: 1));
+    await _waitFor(() => harness.controller.currentDhikrId == 'd2');
+
+    expect(harness.controller.speed, 1.5);
+    expect(harness.player.activeSpeed, 1.5);
+    expect(harness.player.speeds, [1.0, 1.5]);
+  });
+
   test('changing reciter stops stale playback', () async {
     final harness = await _harness(manifests, files);
     await harness.controller.playOne(
@@ -552,12 +696,19 @@ class _Harness {
 
 class _FakePlayer implements AudioPlaybackAdapter {
   final _positions = StreamController<Duration>.broadcast();
+  final _durations = StreamController<Duration?>.broadcast();
   final List<String?> playedIds = [];
   final List<ResolvedDhikrAudio> playedSources = [];
+  final List<Duration> seeks = [];
+  final List<double> speeds = [];
+  double activeSpeed = 1.0;
   Completer<Duration?>? _current;
 
   @override
   Stream<Duration> get positionStream => _positions.stream;
+
+  @override
+  Stream<Duration?> get durationStream => _durations.stream;
 
   @override
   Future<Duration?> play(ResolvedDhikrAudio source) {
@@ -569,11 +720,20 @@ class _FakePlayer implements AudioPlaybackAdapter {
 
   void emitPosition(Duration position) => _positions.add(position);
 
+  void emitDuration(Duration duration) => _durations.add(duration);
+
   void completeCurrent(Duration duration) => _current!.complete(duration);
 
   @override
   Future<void> seek(Duration position) async {
+    seeks.add(position);
     emitPosition(position);
+  }
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    speeds.add(speed);
+    activeSpeed = speed;
   }
 
   @override
@@ -587,7 +747,10 @@ class _FakePlayer implements AudioPlaybackAdapter {
   }
 
   @override
-  Future<void> dispose() => _positions.close();
+  Future<void> dispose() async {
+    await _positions.close();
+    await _durations.close();
+  }
 }
 
 class _FakeDownloadBackend implements AudioDownloadBackend {

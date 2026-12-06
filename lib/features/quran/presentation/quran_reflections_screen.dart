@@ -41,20 +41,28 @@ final class QuranReflectionsScreen extends StatefulWidget {
     required this.repository,
     required this.store,
     @visibleForTesting this.entryLoader,
+    this.embedded = false,
+    this.notesOnly = false,
+    this.onOpenAyah,
+    @visibleForTesting this.annotationUpserter,
+    @visibleForTesting this.annotationDeleter,
     super.key,
   });
 
   final QuranRepository repository;
   final QuranAnnotationStore store;
   final Future<List<QuranReflectionEntry>> Function()? entryLoader;
+  final bool embedded;
+  final bool notesOnly;
+  final Future<void> Function(AyahKey key)? onOpenAyah;
+  final Future<void> Function(QuranAnnotation annotation)? annotationUpserter;
+  final Future<void> Function(String id)? annotationDeleter;
 
   @override
-  State<QuranReflectionsScreen> createState() =>
-      _QuranReflectionsScreenState();
+  State<QuranReflectionsScreen> createState() => _QuranReflectionsScreenState();
 }
 
-final class _QuranReflectionsScreenState
-    extends State<QuranReflectionsScreen> {
+final class _QuranReflectionsScreenState extends State<QuranReflectionsScreen> {
   late Future<List<QuranReflectionEntry>> _entries;
   var _filter = QuranReflectionFilter.all;
 
@@ -65,17 +73,98 @@ final class _QuranReflectionsScreenState
     KfgqpcUthmanicHafsFont.load().ignore();
   }
 
+  Future<void> _open(AyahKey key) async {
+    final callback = widget.onOpenAyah;
+    if (callback != null) {
+      await callback(key);
+    } else if (mounted) {
+      Navigator.of(context).pop(key);
+    }
+  }
+
+  void _reload() {
+    if (!mounted) return;
+    final nextEntries = _load();
+    setState(() {
+      _entries = nextEntries;
+    });
+  }
+
+  Future<void> _upsert(QuranAnnotation annotation) =>
+      widget.annotationUpserter?.call(annotation) ??
+      widget.store.upsert(annotation);
+
+  Future<void> _delete(String id) =>
+      widget.annotationDeleter?.call(id) ?? widget.store.delete(id);
+
+  Future<void> _edit(QuranReflectionEntry entry) async {
+    var draft = entry.annotation.comment ?? '';
+    final value = await showDialog<String?>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('تعديل الملاحظة'),
+        content: TextFormField(
+          initialValue: draft,
+          onChanged: (value) => draft = value,
+          autofocus: true,
+          minLines: 3,
+          maxLines: 7,
+          decoration: const InputDecoration(labelText: 'الملاحظة'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, draft.trim()),
+            child: const Text('حفظ'),
+          ),
+        ],
+      ),
+    );
+    if (value == null) return;
+    if (value.isEmpty && !entry.annotation.hasHighlight) {
+      await _delete(entry.annotation.id);
+    } else {
+      await _upsert(
+        entry.annotation.copyWith(
+          comment: value,
+          clearComment: value.isEmpty,
+          lastModifiedAt: DateTime.now().toUtc(),
+        ),
+      );
+    }
+    _reload();
+  }
+
+  Future<void> _deleteNote(QuranReflectionEntry entry) async {
+    final annotation = entry.annotation;
+    if (annotation.hasHighlight) {
+      await _upsert(
+        annotation.copyWith(
+          clearComment: true,
+          lastModifiedAt: DateTime.now().toUtc(),
+        ),
+      );
+    } else {
+      await _delete(annotation.id);
+    }
+    _reload();
+  }
+
   Future<List<QuranReflectionEntry>> _load() async {
     final entryLoader = widget.entryLoader;
     if (entryLoader != null) return entryLoader();
-    final annotations = (await widget.store.load())
-        .where(
-          (annotation) =>
-              annotation.granularity == QuranAnnotationGranularity.ayah &&
-              annotation.isMeaningful,
-        )
-        .toList()
-      ..sort((a, b) => b.lastModifiedAt.compareTo(a.lastModifiedAt));
+    final annotations =
+        (await widget.store.load())
+            .where(
+              (annotation) =>
+                  annotation.granularity == QuranAnnotationGranularity.ayah &&
+                  annotation.isMeaningful,
+            )
+            .toList()
+          ..sort((a, b) => b.lastModifiedAt.compareTo(a.lastModifiedAt));
     final surahNames = <int, String>{};
     final entries = <QuranReflectionEntry>[];
     for (final annotation in annotations) {
@@ -97,40 +186,29 @@ final class _QuranReflectionsScreenState
   }
 
   @override
-  Widget build(BuildContext context) => Directionality(
-    textDirection: TextDirection.rtl,
-    child: Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: const Text(
-          'تأملاتي',
-          style: TextStyle(
-            fontFamily: AppFonts.thmanyahSans,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-      body: FutureBuilder<List<QuranReflectionEntry>>(
-        future: _entries,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return _ReflectionEmptyState(
-              icon: Icons.error_outline_rounded,
-              message: 'تعذر تحميل تأملاتك المحفوظة.',
-              actionLabel: 'إعادة المحاولة',
-              onAction: () => setState(() => _entries = _load()),
-            );
-          }
-          final entries = filterQuranReflections(
-            snapshot.data ?? const [],
-            _filter,
+  Widget build(BuildContext context) {
+    final body = FutureBuilder<List<QuranReflectionEntry>>(
+      future: _entries,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return _ReflectionEmptyState(
+            icon: Icons.error_outline_rounded,
+            message: 'تعذر تحميل ملاحظاتك المحفوظة.',
+            actionLabel: 'إعادة المحاولة',
+            onAction: _reload,
           );
-          return Column(
-            children: [
+        }
+        final filter = widget.notesOnly ? QuranReflectionFilter.notes : _filter;
+        final entries = filterQuranReflections(
+          snapshot.data ?? const [],
+          filter,
+        );
+        return Column(
+          children: [
+            if (!widget.notesOnly)
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
@@ -154,33 +232,63 @@ final class _QuranReflectionsScreenState
                       setState(() => _filter = selection.single),
                 ),
               ),
-              Expanded(
-                child: entries.isEmpty
-                    ? const _ReflectionEmptyState(
-                        icon: Icons.edit_note_rounded,
-                        message: 'لا توجد عناصر محفوظة في هذا القسم بعد.',
-                      )
-                    : ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-                        itemCount: entries.length,
-                        separatorBuilder: (_, _) =>
-                            const SizedBox(height: 10),
-                        itemBuilder: (context, index) =>
-                            _ReflectionTile(entry: entries[index]),
+            Expanded(
+              child: entries.isEmpty
+                  ? const _ReflectionEmptyState(
+                      icon: Icons.edit_note_rounded,
+                      message: 'لا توجد ملاحظات محفوظة بعد.',
+                    )
+                  : ListView.separated(
+                      key: const PageStorageKey<String>('quran-notes-scroll'),
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                      itemCount: entries.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) => _ReflectionTile(
+                        entry: entries[index],
+                        onOpen: _open,
+                        onEdit: widget.notesOnly ? _edit : null,
+                        onDelete: widget.notesOnly ? _deleteNote : null,
                       ),
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: widget.embedded
+          ? body
+          : Scaffold(
+              backgroundColor: Colors.transparent,
+              appBar: AppBar(
+                backgroundColor: Colors.transparent,
+                title: const Text(
+                  'تأملاتي',
+                  style: TextStyle(
+                    fontFamily: AppFonts.thmanyahSans,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
-            ],
-          );
-        },
-      ),
-    ),
-  );
+              body: body,
+            ),
+    );
+  }
 }
 
 final class _ReflectionTile extends StatelessWidget {
-  const _ReflectionTile({required this.entry});
+  const _ReflectionTile({
+    required this.entry,
+    required this.onOpen,
+    this.onEdit,
+    this.onDelete,
+  });
 
   final QuranReflectionEntry entry;
+  final Future<void> Function(AyahKey key) onOpen;
+  final Future<void> Function(QuranReflectionEntry entry)? onEdit;
+  final Future<void> Function(QuranReflectionEntry entry)? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -195,7 +303,7 @@ final class _ReflectionTile extends StatelessWidget {
         key: ValueKey('reflection-${entry.key.serialize()}'),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: () => Navigator.of(context).pop(entry.key),
+          onTap: () => onOpen(entry.key),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Column(
@@ -226,6 +334,17 @@ final class _ReflectionTile extends StatelessWidget {
                           ).withValues(alpha: .65),
                           borderRadius: BorderRadius.circular(20),
                         ),
+                      ),
+                    if (onEdit != null && onDelete != null)
+                      PopupMenuButton<String>(
+                        tooltip: 'إدارة الملاحظة',
+                        onSelected: (action) => action == 'edit'
+                            ? onEdit!(entry)
+                            : onDelete!(entry),
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(value: 'edit', child: Text('تعديل')),
+                          PopupMenuItem(value: 'delete', child: Text('حذف')),
+                        ],
                       ),
                   ],
                 ),
@@ -262,6 +381,15 @@ final class _ReflectionTile extends StatelessWidget {
                       color: colors.textSecondary,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _formatReflectionDate(annotation.lastModifiedAt),
+                    style: TextStyle(
+                      fontFamily: AppFonts.thmanyahSans,
+                      fontSize: 12,
+                      color: colors.textSecondary,
+                    ),
+                  ),
                 ],
               ],
             ),
@@ -271,6 +399,11 @@ final class _ReflectionTile extends StatelessWidget {
     );
   }
 }
+
+String _formatReflectionDate(DateTime date) =>
+    '${ArabicNumerals.integer(date.day)}/'
+    '${ArabicNumerals.integer(date.month)}/'
+    '${ArabicNumerals.integer(date.year)}';
 
 final class _ReflectionEmptyState extends StatelessWidget {
   const _ReflectionEmptyState({

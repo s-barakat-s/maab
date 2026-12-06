@@ -77,6 +77,7 @@ void main() {
   });
 
   test('returns no results and rejects invalid queries', () async {
+    expect(await search.search('   '), isEmpty);
     expect(await search.search('nothing-matches'), isEmpty);
     expect(
       () => search.search('... !!!'),
@@ -84,4 +85,23 @@ void main() {
     );
     expect(() => search.search('test', limit: 0), throwsArgumentError);
   });
+
+  test('resolves Western and Arabic digit verse references', () async {
+    final western = await search.search('1:2');
+    final arabic = await search.search('١:٢');
+    expect(western.single.ayahKey, const AyahKey(1, 2));
+    expect(arabic.single.ayahKey, const AyahKey(1, 2));
+    expect(western.single.matchKind, QuranSearchMatchKind.reference);
+    expect(western.single.displayText, 'SYNTHETIC TOKEN B');
+  });
+
+  test(
+    'returns useful partial matches without changing display text',
+    () async {
+      final results = await search.search('تجري');
+      expect(results.single.ayahKey, const AyahKey(2, 1));
+      expect(results.single.matchKind, QuranSearchMatchKind.partial);
+      expect(results.single.displayText, 'نَصٌّ تَجْرِيبِيٌّ مُصْطَنَعٌ');
+    },
+  );
 }

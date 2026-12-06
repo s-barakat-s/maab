@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
+import 'package:tasbeh/features/adhkar/data/repositories/adhkar_local_repository.dart';
 import 'package:tasbeh/features/adhkar/domain/entities/adhkar.dart';
 import 'package:tasbeh/features/adhkar/presentation/widgets/adhkar_category_grid.dart';
 
@@ -26,6 +27,13 @@ void main() {
         ),
       ],
     );
+    // The tile intentionally re-resolves the latest category definition before
+    // navigating. Warm that asynchronous asset-backed cache explicitly so the
+    // navigation assertion depends only on frames, not host I/O scheduling.
+    final resolvedCategory = await tester.runAsync(
+      () => AdhkarLocalRepository.loadResolvedCategory(category.id),
+    );
+    expect(resolvedCategory, isNotNull);
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
@@ -47,14 +55,13 @@ void main() {
     expect(find.text('أذكار الصباح'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('adhkar-category-morning')));
-    await tester.pump(const Duration(milliseconds: 250));
-    expect(tester.takeException(), isNull);
-    await tester.pump(const Duration(seconds: 1));
+    await _pumpUntilFound(tester, find.byTooltip('رجوع'));
     expect(tester.takeException(), isNull);
 
     expect(find.byTooltip('رجوع'), findsOneWidget);
     await tester.tap(find.byTooltip('رجوع'));
-    await tester.pumpAndSettle();
+    await _pumpUntilAbsent(tester, find.byTooltip('رجوع'));
+    expect(tester.takeException(), isNull);
     // After the pop completes only the grid tile remains; the reader also
     // shows the category title, so assert on the tile's own widget.
     expect(find.byTooltip('رجوع'), findsNothing);
@@ -64,4 +71,34 @@ void main() {
     );
     expect(find.text('أذكار الصباح'), findsWidgets);
   });
+}
+
+Future<void> _pumpUntilFound(
+  WidgetTester tester,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  const interval = Duration(milliseconds: 50);
+  var elapsed = Duration.zero;
+  while (finder.evaluate().isEmpty && elapsed < timeout) {
+    await tester.runAsync(() => Future<void>.delayed(interval));
+    await tester.pump(interval);
+    elapsed += interval;
+  }
+  expect(finder, findsOneWidget);
+}
+
+Future<void> _pumpUntilAbsent(
+  WidgetTester tester,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  const interval = Duration(milliseconds: 50);
+  var elapsed = Duration.zero;
+  while (finder.evaluate().isNotEmpty && elapsed < timeout) {
+    await tester.runAsync(() => Future<void>.delayed(interval));
+    await tester.pump(interval);
+    elapsed += interval;
+  }
+  expect(finder, findsNothing);
 }

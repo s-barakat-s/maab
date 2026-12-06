@@ -299,8 +299,10 @@ void main() {
       ),
     );
 
-    Finder findUndoButton() =>
-        find.widgetWithIcon(IconButton, Icons.undo_rounded);
+    Finder findUndoButton() => find.ancestor(
+      of: find.byTooltip('تراجع خطوة'),
+      matching: find.byType(IconButton),
+    );
 
     testWidgets(
       'Header shows compact Undo icon in Focus mode; bottom button is removed',
@@ -417,9 +419,8 @@ void main() {
         await tester.tap(find.text('الذكر الأول المسائي'));
         await tester.pumpAndSettle();
 
-        final origin = find.byKey(
-          const ValueKey('dhikr-details-widget-undo-test-item-1'),
-        );
+        final origin = find.text('الذكر الأول المسائي');
+        expect(origin, findsOneWidget);
 
         // Long press to open details
         await tester.longPress(origin);
@@ -447,7 +448,7 @@ void main() {
       },
     );
 
-    testWidgets('Scenario 7 — Reading mode does not show Undo button', (
+    testWidgets('Scenario 7 — Reading mode disables the Undo action', (
       tester,
     ) async {
       await AppPreferencesRepository.instance.setReaderMode(
@@ -456,8 +457,12 @@ void main() {
       await tester.pumpWidget(createTestApp(testCategory));
       await tester.pumpAndSettle();
 
-      // No Undo button in Reading mode
-      expect(findUndoButton(), findsNothing);
+      // Reading mode keeps the shared header layout stable but must not expose
+      // an actionable Undo control.
+      final undoFinder = findUndoButton();
+      expect(undoFinder, findsOneWidget);
+      final IconButton button = tester.widget(undoFinder);
+      expect(button.onPressed, isNull);
     });
   });
 }

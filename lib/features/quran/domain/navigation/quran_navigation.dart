@@ -25,3 +25,9 @@ abstract interface class QuranNavigation {
   Future<QuranNavigationTarget?> resolveAyah(AyahKey key);
   Future<QuranNavigationTarget?> resolvePage(MushafPageKey key);
 }
+
+/// Optional deterministic page index used by list UIs to avoid per-row async
+/// resolution and late page-number popping.
+abstract interface class QuranPageIndexProvider {
+  Future<Map<AyahKey, int>> loadAyahPageIndex();
+}

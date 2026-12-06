@@ -6,7 +6,9 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import 'package:tasbeh/features/quran/data/quran_core_database_verifier.dart';
 import 'package:tasbeh/features/quran/data/sqflite_quran_repository.dart';
+import 'package:tasbeh/features/quran/data/sqflite_quran_search_repository.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
+import 'package:tasbeh/features/quran/domain/search/quran_search.dart';
 
 final class QuranCoreArtifact {
   const QuranCoreArtifact({
@@ -85,10 +87,36 @@ final class QuranCoreStore {
   final QuranCoreInstaller installer;
   final DatabaseFactory _databaseFactory;
   Future<QuranRepository>? _initialization;
+  Future<void>? _closing;
   Database? _database;
 
-  Future<QuranRepository> initialize(QuranCoreArtifact artifact) =>
-      _initialization ??= _open(artifact);
+  QuranSearchRepository get searchRepository {
+    final database = _database;
+    if (database == null || !database.isOpen) {
+      throw StateError('Quran Core is not initialized or is shutting down');
+    }
+    return SqfliteQuranSearchRepository(database);
+  }
+
+  Future<QuranRepository> initialize(QuranCoreArtifact artifact) async {
+    final closing = _closing;
+    if (closing != null) await closing;
+    final pending = _initialization;
+    if (pending != null) return pending;
+
+    late final Future<QuranRepository> initialization;
+    initialization = _open(artifact).onError((error, stackTrace) {
+      if (identical(_initialization, initialization)) {
+        _initialization = null;
+      }
+      if (error == null) {
+        throw StateError('Quran Core initialization failed without an error');
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    });
+    _initialization = initialization;
+    return initialization;
+  }
 
   Future<QuranRepository> _open(QuranCoreArtifact artifact) async {
     final file = await installer.install(artifact);
@@ -106,9 +134,30 @@ final class QuranCoreStore {
     return SqfliteQuranRepository(database);
   }
 
-  Future<void> close() async {
-    await _database?.close();
+  Future<void> close() {
+    final active = _closing;
+    if (active != null) return active;
+
+    late final Future<void> closing;
+    closing = _closeCurrent().whenComplete(() {
+      if (identical(_closing, closing)) _closing = null;
+    });
+    _closing = closing;
+    return closing;
+  }
+
+  Future<void> _closeCurrent() async {
+    final pending = _initialization;
+    if (_database == null && pending != null) {
+      try {
+        await pending;
+      } on Object {
+        // The initializer reports its own error. Nothing was opened to close.
+      }
+    }
+    final database = _database;
     _database = null;
-    _initialization = null;
+    if (identical(_initialization, pending)) _initialization = null;
+    if (database != null && database.isOpen) await database.close();
   }
 }
