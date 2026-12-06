@@ -186,7 +186,7 @@ void main() {
   );
 
   test(
-    'repeat mode exits native sequence and retains intentional loop',
+    'repeat settings rebuild the native sequence instead of per-file playback',
     () async {
       final playback = _FakeSequencePlayer();
       final controller = QuranMediaController(playback: playback);
@@ -209,10 +209,332 @@ void main() {
         loader: (index) async => cached[index],
       );
 
+      // Each-Ayah repetition stays on the gapless native sequence: the
+      // playlist is rebuilt with the expanded play order (A,A,B,B) rather
+      // than falling back to one stop/load/play cycle per file.
       await controller.setAyahAdditionalRepeats(1);
-      expect(playback.stopCalls, greaterThanOrEqualTo(2));
-      expect(playback.playCalls, 1);
+      expect(playback.sequencePlayCalls, 2);
+      expect(playback.sequenceSourceCount, 4);
+      expect(
+        playback.sequenceSources.last
+            .map((source) => source.fileUri?.pathSegments.last),
+        ['1.mp3', '1.mp3', '2.mp3', '2.mp3'],
+      );
+      expect(playback.playCalls, 0);
       expect(controller.repeatState.ayahAdditionalRepeats, 1);
+      expect(controller.repeatState.currentAyahIteration, 1);
+      expect(controller.currentAyahKey, const AyahKey(1, 1));
+      controller.dispose();
+      await playback.dispose();
+    },
+  );
+
+  test(
+    'each-Ayat repeats expand the native playlist in exact play order',
+    () async {
+      final playback = _FakeSequencePlayer();
+      final controller = QuranMediaController(playback: playback);
+      final recordings = [
+        for (var number = 1; number <= 3; number++)
+          QuranAudioRecording(
+            ayahKey: AyahKey(1, number),
+            globalAyahNumber: number,
+          ),
+      ];
+      final cached = [
+        for (final recording in recordings)
+          CachedQuranAudioRecording(
+            recording: recording,
+            fileUri: Uri.file('${recording.globalAyahNumber}.mp3'),
+            sha256: 'a' * 64,
+            sizeBytes: 2048,
+          ),
+      ];
+      await controller.start(
+        _sequence(recordings),
+        cached.first,
+        loader: (index) async => cached[index],
+      );
+      expect(playback.sequenceSourceCount, 3);
+
+      await controller.setAyahAdditionalRepeats(2);
+      expect(playback.sequencePlayCalls, 2);
+      expect(playback.sequenceSourceCount, 9);
+      expect(
+        playback.sequenceSources.last
+            .map((source) => source.fileUri?.pathSegments.last),
+        [
+          '1.mp3',
+          '1.mp3',
+          '1.mp3',
+          '2.mp3',
+          '2.mp3',
+          '2.mp3',
+          '3.mp3',
+          '3.mp3',
+          '3.mp3',
+        ],
+      );
+
+      // Native index events map to logical Ayah, iteration, and cycle.
+      playback.emitSequenceIndex(1);
+      expect(controller.currentAyahKey, const AyahKey(1, 1));
+      expect(controller.repeatState.currentAyahIteration, 2);
+      playback.emitSequenceIndex(3);
+      expect(controller.currentAyahKey, const AyahKey(1, 2));
+      expect(controller.repeatState.currentAyahIteration, 1);
+      expect(controller.queueIndex, 1);
+      playback.emitSequenceIndex(8);
+      expect(controller.currentAyahKey, const AyahKey(1, 3));
+      expect(controller.repeatState.currentAyahIteration, 3);
+
+      playback.completeSequence(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isActive, isFalse);
+      controller.dispose();
+      await playback.dispose();
+    },
+  );
+
+  test(
+    'range repeats expand the native playlist with complete cycles',
+    () async {
+      final playback = _FakeSequencePlayer();
+      final controller = QuranMediaController(playback: playback);
+      final recordings = [
+        for (var number = 1; number <= 3; number++)
+          QuranAudioRecording(
+            ayahKey: AyahKey(1, number),
+            globalAyahNumber: number,
+          ),
+      ];
+      final cached = [
+        for (final recording in recordings)
+          CachedQuranAudioRecording(
+            recording: recording,
+            fileUri: Uri.file('${recording.globalAyahNumber}.mp3'),
+            sha256: 'a' * 64,
+            sizeBytes: 2048,
+          ),
+      ];
+      await controller.start(
+        _sequence(recordings),
+        cached.first,
+        loader: (index) async => cached[index],
+      );
+
+      await controller.setRangeAdditionalRepeats(1);
+      expect(playback.sequencePlayCalls, 2);
+      expect(playback.sequenceSourceCount, 6);
+      expect(
+        playback.sequenceSources.last
+            .map((source) => source.fileUri?.pathSegments.last),
+        ['1.mp3', '2.mp3', '3.mp3', '1.mp3', '2.mp3', '3.mp3'],
+      );
+
+      playback.emitSequenceIndex(4);
+      expect(controller.currentAyahKey, const AyahKey(1, 2));
+      expect(controller.queueIndex, 1);
+      expect(controller.repeatState.currentRangeCycle, 2);
+
+      playback.completeSequence(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.isActive, isFalse);
+      controller.dispose();
+      await playback.dispose();
+    },
+  );
+
+  test('combined repeats expand within every range cycle', () async {
+    final playback = _FakeSequencePlayer();
+    final controller = QuranMediaController(playback: playback);
+    final recordings = [
+      for (var number = 1; number <= 3; number++)
+        QuranAudioRecording(
+          ayahKey: AyahKey(1, number),
+          globalAyahNumber: number,
+        ),
+    ];
+    final cached = [
+      for (final recording in recordings)
+        CachedQuranAudioRecording(
+          recording: recording,
+          fileUri: Uri.file('${recording.globalAyahNumber}.mp3'),
+          sha256: 'a' * 64,
+          sizeBytes: 2048,
+        ),
+    ];
+    await controller.start(
+      _sequence(recordings),
+      cached.first,
+      loader: (index) async => cached[index],
+    );
+
+    await controller.setAyahAdditionalRepeats(1);
+    await controller.setRangeAdditionalRepeats(1);
+    expect(
+      playback.sequenceSources.last
+          .map((source) => source.fileUri?.pathSegments.last),
+      [
+        '1.mp3',
+        '1.mp3',
+        '2.mp3',
+        '2.mp3',
+        '3.mp3',
+        '3.mp3',
+        '1.mp3',
+        '1.mp3',
+        '2.mp3',
+        '2.mp3',
+        '3.mp3',
+        '3.mp3',
+      ],
+    );
+
+    playback.emitSequenceIndex(7);
+    expect(controller.currentAyahKey, const AyahKey(1, 1));
+    expect(controller.repeatState.currentAyahIteration, 2);
+    expect(controller.repeatState.currentRangeCycle, 2);
+    controller.dispose();
+    await playback.dispose();
+  });
+
+  test(
+    'manual skip moves one logical Ayah within the current cycle',
+    () async {
+      final playback = _FakeSequencePlayer();
+      final controller = QuranMediaController(playback: playback);
+      final recordings = [
+        for (var number = 1; number <= 3; number++)
+          QuranAudioRecording(
+            ayahKey: AyahKey(1, number),
+            globalAyahNumber: number,
+          ),
+      ];
+      final cached = [
+        for (final recording in recordings)
+          CachedQuranAudioRecording(
+            recording: recording,
+            fileUri: Uri.file('${recording.globalAyahNumber}.mp3'),
+            sha256: 'a' * 64,
+            sizeBytes: 2048,
+          ),
+      ];
+      await controller.start(
+        _sequence(recordings),
+        cached.first,
+        loader: (index) async => cached[index],
+      );
+      await controller.setAyahAdditionalRepeats(2);
+      // Native position 4 is logical Ayah 2, iteration 2, cycle 1.
+      playback.emitSequenceIndex(4);
+      expect(controller.currentAyahKey, const AyahKey(1, 2));
+      expect(controller.repeatState.currentAyahIteration, 2);
+
+      await controller.skipToNext();
+      expect(playback.lastSequenceSeek, 6);
+      playback.emitSequenceIndex(6);
+      expect(controller.currentAyahKey, const AyahKey(1, 3));
+      expect(controller.repeatState.currentAyahIteration, 1);
+
+      // One logical Ayah back lands on the first play of the previous Ayah.
+      await controller.skipToPrevious();
+      expect(playback.lastSequenceSeek, 3);
+      playback.emitSequenceIndex(3);
+      expect(controller.currentAyahKey, const AyahKey(1, 2));
+      expect(controller.repeatState.currentAyahIteration, 1);
+
+      await controller.skipToPrevious();
+      expect(playback.lastSequenceSeek, 0);
+      playback.emitSequenceIndex(0);
+      expect(controller.currentAyahKey, const AyahKey(1, 1));
+      expect(controller.repeatState.currentAyahIteration, 1);
+      controller.dispose();
+      await playback.dispose();
+    },
+  );
+
+  test(
+    'Ayah transitions keep a provisional duration so the bar never stalls',
+    () async {
+      final playback = _FakeSequencePlayer();
+      final controller = QuranMediaController(playback: playback);
+      final recordings = [
+        for (var number = 1; number <= 3; number++)
+          QuranAudioRecording(
+            ayahKey: AyahKey(1, number),
+            globalAyahNumber: number,
+          ),
+      ];
+      final cached = [
+        for (final recording in recordings)
+          CachedQuranAudioRecording(
+            recording: recording,
+            fileUri: Uri.file('${recording.globalAyahNumber}.mp3'),
+            sha256: 'a' * 64,
+            sizeBytes: 2048,
+          ),
+      ];
+      await controller.start(
+        _sequence(recordings),
+        cached.first,
+        loader: (index) async => cached[index],
+      );
+
+      playback.emitDuration(const Duration(seconds: 2));
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.metadata?.duration, const Duration(seconds: 2));
+
+      // The next Ayah starts immediately: the previous duration remains a
+      // provisional maximum while audio keeps playing, so the Full Player
+      // progress bar keeps painting instead of freezing on a zero duration.
+      playback.emitSequenceIndex(1);
+      playback.emitPosition(const Duration(milliseconds: 120));
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.currentAyahKey, const AyahKey(1, 2));
+      expect(controller.metadata?.duration, const Duration(seconds: 2));
+      expect(
+        controller.position,
+        const Duration(milliseconds: 120),
+      );
+      expect(controller.capabilities.canSeek, isTrue);
+
+      playback.emitDuration(const Duration(seconds: 3));
+      await Future<void>.delayed(Duration.zero);
+      expect(controller.metadata?.duration, const Duration(seconds: 3));
+      controller.dispose();
+      await playback.dispose();
+    },
+  );
+
+  test(
+    'repeatAfterMe still exits to per-file playback for the response phase',
+    () async {
+      final playback = _FakeSequencePlayer();
+      final controller = QuranMediaController(playback: playback);
+      final recordings = [
+        const QuranAudioRecording(ayahKey: AyahKey(1, 1), globalAyahNumber: 1),
+        const QuranAudioRecording(ayahKey: AyahKey(1, 2), globalAyahNumber: 2),
+      ];
+      final cached = [
+        for (final recording in recordings)
+          CachedQuranAudioRecording(
+            recording: recording,
+            fileUri: Uri.file('${recording.globalAyahNumber}.mp3'),
+            sha256: 'a' * 64,
+            sizeBytes: 2048,
+          ),
+      ];
+      await controller.start(
+        _sequence(recordings),
+        cached.first,
+        loader: (index) async => cached[index],
+      );
+
+      await controller.setRepeatAfterMe(true);
+      expect(playback.sequencePlayCalls, 1);
+      expect(playback.playCalls, 1);
+      expect(controller.currentAyahKey, const AyahKey(1, 1));
       controller.dispose();
       await playback.dispose();
     },
@@ -831,6 +1153,7 @@ final class _FakeSequencePlayer extends _FakePlayer
   int sequencePlayCalls = 0;
   int sequenceSourceCount = 0;
   int? lastSequenceSeek;
+  final List<List<ApplicationMediaSource>> sequenceSources = [];
 
   @override
   Stream<int?> get currentSequenceIndexStream => _indices.stream;
@@ -849,6 +1172,7 @@ final class _FakeSequencePlayer extends _FakePlayer
   }) {
     sequencePlayCalls++;
     sequenceSourceCount = sources.length;
+    sequenceSources.add(List.unmodifiable(sources));
     _sequenceCompletion = Completer<bool>();
     _indices.add(initialIndex);
     return _sequenceCompletion!.future;

@@ -83,6 +83,13 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
   late final QuranAnnotationStore _annotationStore;
   _QuranHubTab _hubTab = _QuranHubTab.surahs;
   final Set<_QuranHubTab> _visitedTabs = {_QuranHubTab.surahs};
+
+  /// Activation tokens for the personal-data tabs. Bumped when a personal
+  /// tab is (re)selected or when the Hub regains focus after a pushed route
+  /// (reader, search, reflections), so each mounted personal screen reloads
+  /// exactly once with current data. Surah/division index data is never
+  /// reloaded by this mechanism.
+  final Map<_QuranHubTab, int> _personalActivations = {};
   late Future<QuranReadingPosition?> _readingPosition;
   bool _firstUsefulFrameReported = false;
 
@@ -124,6 +131,22 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
     final nextPosition = _loadReadingPosition();
     setState(() {
       _readingPosition = nextPosition;
+    });
+  }
+
+  void _bumpPersonalActivation(_QuranHubTab tab) {
+    _personalActivations[tab] = (_personalActivations[tab] ?? 0) + 1;
+  }
+
+  /// Reloads every mounted personal-data tab after control returns from a
+  /// pushed route. Edits made inside that route (bookmarks, notes, khatmah
+  /// progress, reading position) become visible without a restart.
+  void _refreshPersonalTabsAfterReturn() {
+    if (!mounted) return;
+    setState(() {
+      _bumpPersonalActivation(_QuranHubTab.references);
+      _bumpPersonalActivation(_QuranHubTab.khatmahs);
+      _bumpPersonalActivation(_QuranHubTab.notes);
     });
   }
 
@@ -255,6 +278,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
         ),
       ),
     );
+    _refreshPersonalTabsAfterReturn();
   }
 
   Future<void> _openDownloads() async {
@@ -312,6 +336,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
       ),
     );
     _refreshReadingPosition();
+    _refreshPersonalTabsAfterReturn();
   }
 
   Future<void> _openJump() async {
@@ -356,6 +381,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
         ),
       ),
     );
+    _refreshPersonalTabsAfterReturn();
     if (key == null || !mounted) return;
     final navigation = widget.navigation;
     if (navigation != null) {
@@ -501,6 +527,12 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
                           setState(() {
                             _hubTab = tab;
                             _visitedTabs.add(tab);
+                            // Re-selecting an already-active personal tab
+                            // is also a request for current data.
+                            if (tab != _QuranHubTab.surahs &&
+                                tab != _QuranHubTab.divisions) {
+                              _bumpPersonalActivation(tab);
+                            }
                           });
                         },
                         tabs: const [
@@ -552,6 +584,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
     ),
     _QuranHubTab.references => QuranSavedItemsScreen(
       key: const PageStorageKey<String>('quran-references-tab'),
+      activation: _personalActivations[tab] ?? 0,
       store: _annotationStore,
       repository: widget.quranRepository!,
       navigation: widget.navigation!,
@@ -563,6 +596,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
     ),
     _QuranHubTab.khatmahs => QuranKhatmahScreen(
       key: const PageStorageKey<String>('quran-khatmah-tab'),
+      activation: _personalActivations[tab] ?? 0,
       store: _annotationStore,
       embedded: true,
       onOpenPage: (page) async {
@@ -575,6 +609,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
     ),
     _QuranHubTab.notes => QuranReflectionsScreen(
       key: const PageStorageKey<String>('quran-notes-tab'),
+      activation: _personalActivations[tab] ?? 0,
       repository: widget.quranRepository!,
       store: _annotationStore,
       embedded: true,

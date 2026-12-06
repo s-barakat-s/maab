@@ -113,6 +113,52 @@ void main() {
   });
 
   testWidgets(
+    'notesOnly lists highlight-only reflections alongside text notes',
+    (tester) async {
+      final highlightOnly = QuranReflectionEntry(
+        annotation: _annotation(
+          const AyahKey(1, 5),
+          color: QuranHighlightColorId.green,
+        ),
+        surahName: 'الفاتحة',
+        ayahText: 'إِيَّاكَ نَعْبُدُ وَإِيَّاكَ نَسْتَعِينُ',
+      );
+      final withNote = QuranReflectionEntry(
+        annotation: _annotation(const AyahKey(1, 6), note: 'تأمل'),
+        surahName: 'الفاتحة',
+        ayahText: 'اهْدِنَا الصِّرَاطَ الْمُسْتَقِيمَ',
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: QuranReflectionsScreen(
+            repository: _FakeRepository(),
+            store: QuranAnnotationStore(),
+            notesOnly: true,
+            entryLoader: () async => [highlightOnly, withNote],
+          ),
+        ),
+      );
+      await _pumpUntilFound(tester, find.byKey(const ValueKey('reflection-1:5')));
+
+      // Both kinds are listed in notesOnly mode, reusing the same tile.
+      expect(find.byKey(const ValueKey('reflection-1:5')), findsOneWidget);
+      expect(find.byKey(const ValueKey('reflection-1:6')), findsOneWidget);
+      // The highlight-only entry shows its colour chip and keeps the same
+      // management actions as text notes.
+      expect(
+        find.byKey(const ValueKey('reflection-color-1:5')),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('إدارة الملاحظة'), findsNWidgets(2));
+      expect(find.text('تأمل'), findsOneWidget);
+      expect(find.text('لا توجد ملاحظات محفوظة بعد.'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'persisted note edits and deletes reload without setState errors',
     (tester) async {
       final store = QuranAnnotationStore();

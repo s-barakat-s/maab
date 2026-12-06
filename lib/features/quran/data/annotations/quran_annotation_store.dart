@@ -685,6 +685,34 @@ final class QuranAnnotationStore {
     return Future.wait([for (final row in rows) _decodeKhatmah(database, row)]);
   }
 
+  /// Permanently deletes the active khatmah together with its recorded
+  /// pages. Completed-khatmah history is never touched: the delete is
+  /// restricted to the single row whose status is still `active`.
+  Future<void> deleteActiveKhatmah() async {
+    final database = await _database();
+    await database.transaction((transaction) async {
+      final rows = await transaction.query(
+        'quran_khatmahs',
+        columns: ['id'],
+        where: "status = 'active'",
+        orderBy: 'started_at DESC',
+        limit: 1,
+      );
+      if (rows.isEmpty) return;
+      final id = rows.single['id']! as String;
+      await transaction.delete(
+        'quran_khatmah_pages',
+        where: 'khatmah_id = ?',
+        whereArgs: [id],
+      );
+      await transaction.delete(
+        'quran_khatmahs',
+        where: "id = ? AND status = 'active'",
+        whereArgs: [id],
+      );
+    });
+  }
+
   Future<void> setKhatmahPageCompleted(
     String khatmahId,
     int pageNumber,

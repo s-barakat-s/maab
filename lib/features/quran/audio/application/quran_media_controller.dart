@@ -53,6 +53,13 @@ final class QuranMediaController extends ChangeNotifier
   CachedQuranAudioRecording? _resource;
   List<CachedQuranAudioRecording> _preparedResources = const [];
   bool _usingNativeSequence = false;
+
+  /// Logical item index for every native playlist position. Ayah and range
+  /// repeats are expanded up front so the shared player transitions
+  /// gaplessly between all scheduled plays instead of reloading each file.
+  List<int> _nativePlaylist = const [];
+  int _nativePosition = 0;
+  int _nativePlaysPerCycle = 0;
   Duration _duration = Duration.zero;
   double _speed = 1.0;
   bool _isActive = false;
@@ -108,8 +115,8 @@ final class QuranMediaController extends ChangeNotifier
       remainingResponseTime: Duration.zero,
     );
     _position.value = Duration.zero;
-    if (value > 0 && _usingNativeSequence) {
-      await _switchToSingleSourcePlayback();
+    if (_usingNativeSequence) {
+      await _rebuildNativeSequence(resetRangeCycle: false);
       return;
     }
     if (wasResponding) {
@@ -129,8 +136,8 @@ final class QuranMediaController extends ChangeNotifier
       customRangeAdditionalRepeats: value > 3 ? value : null,
       currentRangeCycle: 1,
     );
-    if (value > 0 && _usingNativeSequence) {
-      await _switchToSingleSourcePlayback();
+    if (_usingNativeSequence) {
+      await _rebuildNativeSequence(resetRangeCycle: true);
       return;
     }
     notifyListeners();
@@ -180,6 +187,9 @@ final class QuranMediaController extends ChangeNotifier
     _resource = firstResource;
     _preparedResources = const [];
     _usingNativeSequence = false;
+    _nativePlaylist = const [];
+    _nativePosition = 0;
+    _nativePlaysPerCycle = 0;
     _duration = Duration.zero;
     _position.value = Duration.zero;
     _playbackError = null;
@@ -211,10 +221,15 @@ final class QuranMediaController extends ChangeNotifier
   }
 
   Future<void> _playNativeSequence(
-    ApplicationMediaSequencePlayback sequencePlayback,
-  ) async {
+    ApplicationMediaSequencePlayback sequencePlayback, {
+    int resumeCycle = 0,
+  }) async {
     final token = ++_generation;
     _usingNativeSequence = true;
+    _nativePlaylist = _buildNativePlaylist();
+    _nativePlaysPerCycle =
+        (_sequence?.items.length ?? 0) * _repeatState.ayahTotalPlays;
+    _nativePosition = _nativePositionForCycle(_currentIndex, resumeCycle);
     _isLoading = false;
     _isPlaying = true;
     _repeatState = _repeatState.copyWith(
@@ -222,13 +237,17 @@ final class QuranMediaController extends ChangeNotifier
       currentRangeIndex: _currentIndex,
     );
     await _playback.setSpeed(_speed);
+    if (token != _generation || !_isActive) return;
     notifyListeners();
     unawaited(
       sequencePlayback
-          .playSequence([
-            for (final resource in _preparedResources)
-              ApplicationMediaSource.file(resource.fileUri),
-          ], initialIndex: _currentIndex)
+          .playSequence(
+            [
+              for (final logical in _nativePlaylist)
+                ApplicationMediaSource.file(_preparedResources[logical].fileUri),
+            ],
+            initialIndex: _nativePosition,
+          )
           .then((completed) {
             if (completed && token == _generation && _isActive) _setStopped();
           })
@@ -240,18 +259,86 @@ final class QuranMediaController extends ChangeNotifier
     );
   }
 
+  /// First native playlist position of [logicalIndex] within [cycle].
+  int _nativePositionForCycle(int logicalIndex, int cycle) {
+    final itemCount = _sequence?.items.length ?? 0;
+    final ayahPlays = _repeatState.ayahTotalPlays;
+    if (itemCount == 0 || ayahPlays == 0) return 0;
+    return cycle * itemCount * ayahPlays + logicalIndex * ayahPlays;
+  }
+
+  int get _currentNativeCycle => _nativePlaysPerCycle > 0
+      ? _nativePosition ~/ _nativePlaysPerCycle
+      : 0;
+
+  /// Expands the logical sequence by the active Ayah and range repeat
+  /// values: `[cycle][item][iteration]`.
+  List<int> _buildNativePlaylist() {
+    final itemCount = _sequence?.items.length ?? 0;
+    if (itemCount == 0) return const [];
+    final ayahPlays = _repeatState.ayahTotalPlays;
+    final cycles = _repeatState.rangeTotalCycles;
+    return [
+      for (var cycle = 0; cycle < cycles; cycle++)
+        for (var item = 0; item < itemCount; item++)
+          for (var play = 0; play < ayahPlays; play++) item,
+    ];
+  }
+
+  /// Re-schedules the native sequence after repeat values changed.
+  ///
+  /// The playlist is rebuilt with the new expansion and playback resumes at
+  /// the current Ayah as iteration one — the same retarget semantics as the
+  /// single-source path — so repeat listening keeps benefiting from gapless
+  /// native transitions instead of falling back to per-file playback.
+  Future<void> _rebuildNativeSequence({required bool resetRangeCycle}) async {
+    if (!_usingNativeSequence || !_isActive) return;
+    final sequencePlayback = _playback is ApplicationMediaSequencePlayback
+        ? _playback as ApplicationMediaSequencePlayback
+        : null;
+    if (sequencePlayback == null) {
+      await _switchToSingleSourcePlayback();
+      return;
+    }
+    final resumeCycle = resetRangeCycle ? 0 : _currentNativeCycle;
+    if (resetRangeCycle) {
+      _repeatState = _repeatState.copyWith(currentRangeCycle: 1);
+    }
+    _repeatState = _repeatState.copyWith(
+      currentAyah: currentAyahKey,
+      currentRangeIndex: _currentIndex,
+      phase: QuranMemorizationPhase.listening,
+      responseDuration: Duration.zero,
+      remainingResponseTime: Duration.zero,
+    );
+    _position.value = Duration.zero;
+    _isPlaying = true;
+    await _playNativeSequence(sequencePlayback, resumeCycle: resumeCycle);
+  }
+
   void _handleNativeSequenceIndex(int? index) {
     if (!_usingNativeSequence || !_isActive || index == null) return;
-    final itemCount = _sequence?.items.length ?? 0;
-    if (index < 0 || index >= itemCount || index == _currentIndex) return;
-    _currentIndex = index;
-    _resource = _preparedResources[index];
-    _duration = Duration.zero;
+    if (index < 0 || index >= _nativePlaylist.length) return;
+    if (index == _nativePosition) return;
+    _nativePosition = index;
+    final logical = _nativePlaylist[index];
+    final ayahPlays = _repeatState.ayahTotalPlays;
+    final cycle = _nativePlaysPerCycle > 0
+        ? index ~/ _nativePlaysPerCycle
+        : 0;
+    final iteration = ayahPlays > 0 ? index % ayahPlays + 1 : 1;
+    _currentIndex = logical;
+    _resource = _preparedResources[logical];
+    // The previous item's duration is retained as a provisional maximum
+    // until the player reports the new item's duration, so the Full Player
+    // progress bar keeps painting across the boundary instead of stalling
+    // on a zero duration while audio keeps playing.
     _position.value = Duration.zero;
     _repeatState = _repeatState.copyWith(
-      currentAyahIteration: 1,
-      currentAyah: _sequence!.items[index].ayahKey,
-      currentRangeIndex: index,
+      currentAyahIteration: iteration,
+      currentAyah: _sequence!.items[logical].ayahKey,
+      currentRangeIndex: logical,
+      currentRangeCycle: cycle + 1,
       phase: QuranMemorizationPhase.listening,
     );
     notifyListeners();
@@ -404,7 +491,9 @@ final class QuranMediaController extends ChangeNotifier
     final playback = _playback;
     if (_usingNativeSequence && playback is ApplicationMediaSequencePlayback) {
       final sequencePlayback = playback as ApplicationMediaSequencePlayback;
-      await sequencePlayback.seekToSequenceIndex(_currentIndex - 1);
+      await sequencePlayback.seekToSequenceIndex(
+        _nativePositionForCycle(_currentIndex - 1, _currentNativeCycle),
+      );
       return;
     }
     await _moveTo(_currentIndex - 1);
@@ -416,7 +505,9 @@ final class QuranMediaController extends ChangeNotifier
     final playback = _playback;
     if (_usingNativeSequence && playback is ApplicationMediaSequencePlayback) {
       final sequencePlayback = playback as ApplicationMediaSequencePlayback;
-      await sequencePlayback.seekToSequenceIndex(_currentIndex + 1);
+      await sequencePlayback.seekToSequenceIndex(
+        _nativePositionForCycle(_currentIndex + 1, _currentNativeCycle),
+      );
       return;
     }
     await _moveTo(_currentIndex + 1);
@@ -594,6 +685,10 @@ final class QuranMediaController extends ChangeNotifier
     _loader = null;
     _resource = null;
     _currentIndex = 0;
+    _usingNativeSequence = false;
+    _nativePlaylist = const [];
+    _nativePosition = 0;
+    _nativePlaysPerCycle = 0;
     _duration = Duration.zero;
     _position.value = Duration.zero;
     _repeatState = const QuranRepeatState();

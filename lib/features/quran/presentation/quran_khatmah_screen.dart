@@ -9,7 +9,9 @@ final class QuranKhatmahScreen extends StatefulWidget {
     this.dataLoader,
     this.embedded = false,
     this.onOpenPage,
+    this.activation = 0,
     @visibleForTesting this.pageCompletionHandler,
+    @visibleForTesting this.khatmahDeleter,
     super.key,
   });
   final QuranAnnotationStore store;
@@ -18,8 +20,18 @@ final class QuranKhatmahScreen extends StatefulWidget {
   dataLoader;
   final bool embedded;
   final Future<void> Function(int page)? onOpenPage;
+
+  /// Bumped by the hosting Hub whenever this screen's tab is activated
+  /// again (tab switch or return from a pushed route). A changed value
+  /// triggers exactly one silent reload of personal data.
+  final int activation;
   final Future<void> Function(String khatmahId, int page, bool completed)?
   pageCompletionHandler;
+
+  /// Test seam for the active-khatmah abandonment action. When null the
+  /// screen deletes through [store].
+  @visibleForTesting
+  final Future<void> Function(String khatmahId)? khatmahDeleter;
   @override
   State<QuranKhatmahScreen> createState() => _QuranKhatmahScreenState();
 }
@@ -44,6 +56,12 @@ class _QuranKhatmahScreenState extends State<QuranKhatmahScreen> {
     setState(() {
       _data = nextData;
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant QuranKhatmahScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activation != oldWidget.activation) _reload();
   }
 
   Future<void> _openPage(int page) async {
@@ -130,6 +148,40 @@ class _QuranKhatmahScreenState extends State<QuranKhatmahScreen> {
     goal.dispose();
   }
 
+  /// Ends and permanently deletes the active khatmah after an explicit
+  /// confirmation. Completed-khatmah history is never touched, so the
+  /// screen returns to its empty (create) state afterwards.
+  Future<void> _abandon(String khatmahId) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('إنهاء وحذف الختمة'),
+        content: const Text(
+          'سيُحذف هذا الختم وكل صفحاته المسجلة نهائيًا، ولن يمكن التراجع. '
+          'الختمات المكتملة لن تتأثر.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton.tonal(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final deleter = widget.khatmahDeleter;
+    if (deleter != null) {
+      await deleter(khatmahId);
+    } else {
+      await widget.store.deleteActiveKhatmah();
+    }
+    _reload();
+  }
+
   @override
   Widget build(BuildContext context) {
     final body = FutureBuilder(
@@ -181,73 +233,119 @@ class _QuranKhatmahScreenState extends State<QuranKhatmahScreen> {
             ],
           );
         }
-        final currentPage = position?.pageNumber ?? active.nextPage ?? 1;
-        final completed = active.completedPages.contains(currentPage);
+        // The hero card always shows the khatmah's own progress point —
+        // never the reader's Last Read page. A differing Last Read is offered
+        // only as a clearly separate secondary row without a confirm action.
+        final khatmahPage = active.nextPage ?? 1;
+        final completed = active.completedPages.contains(khatmahPage);
+        final lastReadPage = position?.pageNumber;
+        final showsLastReadRow =
+            lastReadPage != null && lastReadPage != khatmahPage;
+        // Every progress figure on screen derives from this single value, so
+        // the completed count, the percentage, and the bar can never
+        // disagree with each other.
+        final completedCount = active.completedPages.length;
+        final progressFraction = completedCount / 604;
         return ListView(
           key: const PageStorageKey<String>('quran-khatmah-scroll'),
           padding: const EdgeInsets.all(20),
           children: [
             Text(active.name, style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: 16),
-            Semantics(
-              label:
-                  'تقدم الختمة ${ArabicNumerals.integer(active.completedPages.length)} من ٦٠٤ صفحة',
-              child: LinearProgressIndicator(
-                value: active.progress,
-                minHeight: 10,
-                borderRadius: BorderRadius.circular(20),
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              '${ArabicNumerals.integer(active.completedPages.length)} من ٦٠٤ صفحة · ${(active.progress * 100).toStringAsFixed(1)}٪',
-            ),
-            Text(
-              'المتبقي: ${ArabicNumerals.integer(active.remainingPages)} صفحة',
-            ),
+            const SizedBox(height: 8),
             Text('بدأت في: ${_formatDate(active.startedAt)}'),
             if (active.targetDate case final target?)
               Text('التاريخ المستهدف: ${_formatDate(target)}'),
             if (active.dailyGoalPages case final goal?)
               Text('الهدف اليومي: ${ArabicNumerals.integer(goal)} صفحة'),
-            const SizedBox(height: 24),
+            const SizedBox(height: 20),
             Card(
-              child: ListTile(
-                onTap: () => _openPage(currentPage),
-                leading: Icon(
-                  completed ? Icons.check_circle : Icons.menu_book_outlined,
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                // Tapping the hero card still opens the khatmah page.
+                onTap: () => _openPage(khatmahPage),
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        'الصفحة التالية في ختمتك',
+                        style: Theme.of(context).textTheme.labelLarge
+                            ?.copyWith(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'الصفحة ${ArabicNumerals.integer(khatmahPage)}',
+                        style: Theme.of(context).textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 16),
+                      Semantics(
+                        label:
+                            'تقدم الختمة ${ArabicNumerals.integer(completedCount)} من ٦٠٤ صفحة',
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              'أنجزت ${ArabicNumerals.integer(completedCount)} من ٦٠٤ صفحة · ${(progressFraction * 100).toStringAsFixed(1)}٪',
+                            ),
+                            const SizedBox(height: 8),
+                            LinearProgressIndicator(
+                              value: progressFraction,
+                              minHeight: 10,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      FilledButton.icon(
+                        onPressed: () async {
+                          final handler = widget.pageCompletionHandler;
+                          if (handler != null) {
+                            await handler(active.id, khatmahPage, !completed);
+                          } else {
+                            await widget.store.setKhatmahPageCompleted(
+                              active.id,
+                              khatmahPage,
+                              !completed,
+                            );
+                          }
+                          _reload();
+                        },
+                        icon: Icon(completed ? Icons.undo_rounded : Icons.check_rounded),
+                        label: Text(
+                          completed ? 'تراجع عن إتمام الصفحة' : 'تمت قراءة الصفحة',
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                title: Text('الصفحة ${ArabicNumerals.integer(currentPage)}'),
-                subtitle: Text(
-                  completed ? 'مسجلة كمقروءة' : 'لن تُحتسب حتى تؤكدها',
-                ),
-                trailing: const Icon(Icons.chevron_left_rounded),
               ),
             ),
-            TextButton.icon(
-              onPressed: () => _openPage(currentPage),
-              icon: const Icon(Icons.menu_book_rounded),
-              label: const Text('متابعة القراءة'),
-            ),
+            if (showsLastReadRow) ...[
+              const SizedBox(height: 12),
+              Card(
+                child: ListTile(
+                  onTap: () => _openPage(lastReadPage),
+                  leading: const Icon(Icons.history_rounded),
+                  title: Text(
+                    'آخر موضع قراءة: صفحة ${ArabicNumerals.integer(lastReadPage)}',
+                  ),
+                  subtitle: const Text('لا يُحتسب ضمن الختمة'),
+                  trailing: const Icon(Icons.chevron_left_rounded),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: () async {
-                final handler = widget.pageCompletionHandler;
-                if (handler != null) {
-                  await handler(active.id, currentPage, !completed);
-                } else {
-                  await widget.store.setKhatmahPageCompleted(
-                    active.id,
-                    currentPage,
-                    !completed,
-                  );
-                }
-                _reload();
-              },
-              icon: Icon(completed ? Icons.undo_rounded : Icons.check_rounded),
-              label: Text(
-                completed ? 'تراجع عن إتمام الصفحة' : 'تمت قراءة الصفحة',
-              ),
+            TextButton.icon(
+              onPressed: () => _abandon(active.id),
+              icon: const Icon(Icons.delete_outline_rounded),
+              label: const Text('إنهاء وحذف الختمة'),
             ),
             if (history.isNotEmpty) ...[
               const SizedBox(height: 32),

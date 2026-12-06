@@ -32,6 +32,7 @@ final class QuranSavedItemsScreen extends StatefulWidget {
     this.referenceDeleter,
     this.onOpenRequest,
     this.embedded = false,
+    this.activation = 0,
     super.key,
   });
 
@@ -47,6 +48,11 @@ final class QuranSavedItemsScreen extends StatefulWidget {
   final Future<void> Function(QuranSavedNavigationRequest request)?
   onOpenRequest;
   final bool embedded;
+
+  /// Bumped by the hosting Hub whenever this screen's tab is activated
+  /// again (tab switch or return from a pushed route). A changed value
+  /// triggers exactly one silent reload of personal data.
+  final int activation;
 
   @override
   State<QuranSavedItemsScreen> createState() => _QuranSavedItemsScreenState();
@@ -110,6 +116,12 @@ class _QuranSavedItemsScreenState extends State<QuranSavedItemsScreen> {
     setState(() {
       _data = nextData;
     });
+  }
+
+  @override
+  void didUpdateWidget(covariant QuranSavedItemsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activation != oldWidget.activation) _reload();
   }
 
   void _showMessage(String message) {

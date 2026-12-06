@@ -109,7 +109,9 @@ void main() {
     );
 
     expect(find.text('الصفحة ٣'), findsOneWidget);
-    expect(find.text('متابعة القراءة').hitTestable(), findsOneWidget);
+    // The duplicate «متابعة القراءة» text button was removed by the K3
+    // hero-card layout; the card tap itself opens the page.
+    expect(find.text('الصفحة التالية في ختمتك'), findsOneWidget);
     expect(find.text('تمت قراءة الصفحة').hitTestable(), findsOneWidget);
     _expectNoFrameworkException(tester);
   });
@@ -123,7 +125,7 @@ void main() {
       id: 'active-test',
       name: 'ختمة اختبار',
       startedAt: DateTime.utc(2026),
-      completedPages: completed ? const {3} : const {},
+      completedPages: completed ? const {1} : const {},
     );
 
     await _pumpAtSize(
@@ -147,17 +149,30 @@ void main() {
       if (find.text('تمت قراءة الصفحة').evaluate().isNotEmpty) break;
       await tester.pump(const Duration(milliseconds: 50));
     }
+    // The card shows the khatmah's own next uncompleted page (1), not the
+    // Last Read page (3), which appears only in its separate secondary row.
+    expect(find.text('الصفحة ١'), findsOneWidget);
+    expect(
+      find.text('آخر موضع قراءة: صفحة ٣'),
+      findsOneWidget,
+    );
     expect(find.text('تمت قراءة الصفحة'), findsOneWidget);
 
     await tester.tap(find.text('تمت قراءة الصفحة'));
     for (var attempt = 0; attempt < 20; attempt++) {
       await tester.pump(const Duration(milliseconds: 50));
-      if (find.text('تراجع عن إتمام الصفحة').evaluate().isNotEmpty) break;
+      if (find.text('الصفحة ٢').evaluate().isNotEmpty) break;
     }
 
-    expect(find.text('تراجع عن إتمام الصفحة'), findsOneWidget);
-    expect(persistedPage, 3);
+    // Confirming marks the khatmah's page and advances the khatmah to its
+    // next uncompleted page.
+    expect(find.text('الصفحة ٢'), findsOneWidget);
+    expect(persistedPage, 1);
     expect(completed, isTrue);
+    expect(
+      find.text('آخر موضع قراءة: صفحة ٣'),
+      findsOneWidget,
+    );
     _expectNoFrameworkException(tester);
   });
 }

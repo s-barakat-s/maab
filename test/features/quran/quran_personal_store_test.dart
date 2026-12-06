@@ -395,6 +395,36 @@ void main() {
     expect(second.name, 'الثانية');
   });
 
+  test(
+    'deleting the active Khatmah removes it and preserves completed history',
+    () async {
+      // Completed history is created first and must survive the deletion.
+      final completed = await store.createKhatmah(name: 'المكتملة');
+      for (var page = 1; page <= 604; page++) {
+        await store.setKhatmahPageCompleted(completed.id, page, true);
+      }
+      expect(await store.loadKhatmahHistory(), hasLength(1));
+
+      final active = await store.createKhatmah(name: 'الملغاة');
+      await store.setKhatmahPageCompleted(active.id, 7, true);
+      expect((await store.loadActiveKhatmah())!.completedPages, {7});
+
+      await store.deleteActiveKhatmah();
+      expect(await store.loadActiveKhatmah(), isNull);
+      final history = await store.loadKhatmahHistory();
+      expect(history, hasLength(1));
+      expect(history.single.name, 'المكتملة');
+      expect(history.single.completedPages.length, 604);
+
+      // The removed Khatmah's page rows are gone, and a new Khatmah can be
+      // started immediately with a clean progress state.
+      final replacement = await store.createKhatmah(name: 'البديلة');
+      expect((await store.loadActiveKhatmah())!.id, replacement.id);
+      expect((await store.loadActiveKhatmah())!.completedPages, isEmpty);
+      expect((await store.loadKhatmahHistory()).single.name, 'المكتملة');
+    },
+  );
+
   test('version-one database migrates without losing annotations', () async {
     await store.close();
     final database = await databaseFactoryFfi.openDatabase(

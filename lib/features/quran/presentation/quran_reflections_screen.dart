@@ -44,6 +44,7 @@ final class QuranReflectionsScreen extends StatefulWidget {
     this.embedded = false,
     this.notesOnly = false,
     this.onOpenAyah,
+    this.activation = 0,
     @visibleForTesting this.annotationUpserter,
     @visibleForTesting this.annotationDeleter,
     super.key,
@@ -55,6 +56,11 @@ final class QuranReflectionsScreen extends StatefulWidget {
   final bool embedded;
   final bool notesOnly;
   final Future<void> Function(AyahKey key)? onOpenAyah;
+
+  /// Bumped by the hosting Hub whenever this screen's tab is activated
+  /// again (tab switch or return from a pushed route). A changed value
+  /// triggers exactly one silent reload of personal data.
+  final int activation;
   final Future<void> Function(QuranAnnotation annotation)? annotationUpserter;
   final Future<void> Function(String id)? annotationDeleter;
 
@@ -71,6 +77,12 @@ final class _QuranReflectionsScreenState extends State<QuranReflectionsScreen> {
     super.initState();
     _entries = _load();
     KfgqpcUthmanicHafsFont.load().ignore();
+  }
+
+  @override
+  void didUpdateWidget(covariant QuranReflectionsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.activation != oldWidget.activation) _reload();
   }
 
   Future<void> _open(AyahKey key) async {
@@ -138,18 +150,12 @@ final class _QuranReflectionsScreenState extends State<QuranReflectionsScreen> {
     _reload();
   }
 
-  Future<void> _deleteNote(QuranReflectionEntry entry) async {
-    final annotation = entry.annotation;
-    if (annotation.hasHighlight) {
-      await _upsert(
-        annotation.copyWith(
-          clearComment: true,
-          lastModifiedAt: DateTime.now().toUtc(),
-        ),
-      );
-    } else {
-      await _delete(annotation.id);
-    }
+  /// Notes-tab management deletes the ENTIRE reflection — highlight and
+  /// text together — through the same full-delete path as the reader.
+  /// The edit flow is separate and unchanged: clearing the text of a
+  /// highlight entry there still keeps the highlight.
+  Future<void> _deleteReflection(QuranReflectionEntry entry) async {
+    await _delete(entry.annotation.id);
     _reload();
   }
 
@@ -201,7 +207,10 @@ final class _QuranReflectionsScreenState extends State<QuranReflectionsScreen> {
             onAction: _reload,
           );
         }
-        final filter = widget.notesOnly ? QuranReflectionFilter.notes : _filter;
+        // Owner decision: the Hub notes tab lists every reflection — text
+        // notes and highlight-only entries alike — reusing the same tile
+        // rendering and management for both kinds.
+        final filter = widget.notesOnly ? QuranReflectionFilter.all : _filter;
         final entries = filterQuranReflections(
           snapshot.data ?? const [],
           filter,
@@ -247,7 +256,7 @@ final class _QuranReflectionsScreenState extends State<QuranReflectionsScreen> {
                         entry: entries[index],
                         onOpen: _open,
                         onEdit: widget.notesOnly ? _edit : null,
-                        onDelete: widget.notesOnly ? _deleteNote : null,
+                        onDelete: widget.notesOnly ? _deleteReflection : null,
                       ),
                     ),
             ),
