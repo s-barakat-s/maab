@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/core/theme/rafiqi_palette.dart';
+import 'package:tasbeh/features/quran/application/meanings/offline_seraj_meanings.dart';
 import 'package:tasbeh/features/quran/application/mushaf/qpc_v4_tajweed_pack_source.dart';
 import 'package:tasbeh/features/quran/application/quran_performance_trace.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
@@ -60,6 +61,68 @@ void main() {
     expect(transform.scaleX, 3);
     expect(transform.scaleY, 1.2);
     expect(transform.toCanonical(transform.toScreen(canonical)), canonical);
+  });
+
+  test('meaning underline geometry resolves a complete phrase atomically', () {
+    final geometry = QpcPageGeometry(
+      pageNumber: 1,
+      imageWidth: 1074,
+      imageHeight: 1944,
+      canonicalWidth: 1074,
+      canonicalHeight: 1944,
+      cropOrigin: Offset.zero,
+      phoneNativeLayout: true,
+      wordRegions: [
+        _word(WordKey(1, 1, 1), const Rect.fromLTWH(500, 500, 90, 50)),
+        _word(WordKey(1, 1, 2), const Rect.fromLTWH(390, 500, 90, 50)),
+      ],
+      ayahRegions: const [],
+      visualOnlyRegions: const [],
+    );
+    const match = QuranWordMeaningMatch(
+      entry: QuranWordMeaningEntry(sourceText: 'phrase', meaning: 'meaning'),
+      startWord: 1,
+      endWord: 2,
+    );
+
+    final underlineYs = resolveSafeMeaningUnderlineYs(
+      geometry,
+      const AyahKey(1, 1),
+      match,
+    );
+
+    expect(underlineYs.keys, {WordKey(1, 1, 1), WordKey(1, 1, 2)});
+    expect(underlineYs.values, everyElement(552.5));
+  });
+
+  test('meaning underline geometry omits a phrase with a missing word', () {
+    final geometry = QpcPageGeometry(
+      pageNumber: 1,
+      imageWidth: 1074,
+      imageHeight: 1944,
+      canonicalWidth: 1074,
+      canonicalHeight: 1944,
+      cropOrigin: Offset.zero,
+      phoneNativeLayout: true,
+      wordRegions: [
+        _word(WordKey(1, 1, 1), const Rect.fromLTWH(500, 500, 90, 50)),
+      ],
+      ayahRegions: const [],
+      visualOnlyRegions: const [],
+    );
+    const match = QuranWordMeaningMatch(
+      entry: QuranWordMeaningEntry(sourceText: 'phrase', meaning: 'meaning'),
+      startWord: 1,
+      endWord: 2,
+    );
+
+    final underlineYs = resolveSafeMeaningUnderlineYs(
+      geometry,
+      const AyahKey(1, 1),
+      match,
+    );
+
+    expect(underlineYs, isEmpty);
   });
 
   testWidgets(

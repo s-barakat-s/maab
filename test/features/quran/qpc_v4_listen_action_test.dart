@@ -493,7 +493,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('hidden controls expose a tall ribbon that reopens controls', (
+  testWidgets('ribbon and tools follow the bottom bar visibility', (
     tester,
   ) async {
     await _pumpReader(
@@ -512,20 +512,7 @@ void main() {
 
     await _tapCanonicalPoint(tester, const Offset(120, 520));
     _expectToolbarVisibility(tester, normal: false, context: false);
-    final hiddenFabric = find.byKey(
-      const ValueKey('quran-ribbon-fabric-hidden-controls'),
-    );
-    expect(hiddenFabric, findsOneWidget);
-    expect(
-      tester
-          .getSize(find.byKey(const ValueKey('quran-ribbon-handle-position')))
-          .height,
-      56,
-    );
-    expect(find.byKey(const ValueKey('quran-ribbon-handle')), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('quran-ribbon-handle')));
-    await tester.pumpAndSettle();
+    await _tapCanonicalPoint(tester, const Offset(120, 520));
     _expectToolbarVisibility(tester, normal: true, context: false);
     expect(
       find.byKey(const ValueKey('quran-ribbon-fabric-visible-controls')),
@@ -551,7 +538,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('dark narrow reader keeps the hidden ribbon reachable', (
+  testWidgets('dark narrow reader hides ribbon and tools with audio bar', (
     tester,
   ) async {
     await _pumpReader(
@@ -565,16 +552,6 @@ void main() {
 
     await _tapCanonicalPoint(tester, const Offset(120, 520));
     _expectToolbarVisibility(tester, normal: false, context: false);
-    expect(
-      find.byKey(const ValueKey('quran-ribbon-fabric-hidden-controls')),
-      findsOneWidget,
-    );
-    final rect = tester.getRect(
-      find.byKey(const ValueKey('quran-ribbon-handle-position')),
-    );
-    expect(rect.height, 56);
-    expect(rect.left, greaterThanOrEqualTo(0));
-    expect(rect.right, lessThanOrEqualTo(320));
     expect(tester.takeException(), isNull);
   });
 
@@ -784,8 +761,12 @@ void main() {
         findsOneWidget,
       );
       expect(find.byKey(const ValueKey('quran-primary-play')), findsOneWidget);
-      expect(find.byKey(const ValueKey('quran-primary-more')), findsOneWidget);
-      expect(find.text('المزيد'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('quran-floating-tools-button')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('quran-primary-more')), findsNothing);
+      expect(find.text('المزيد'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
@@ -834,7 +815,6 @@ void main() {
                 onStop: () => stopCalls++,
                 onPrevious: () => previousCalls++,
                 onNext: () => nextCalls++,
-                onMore: () {},
               ),
             ),
           ),
@@ -889,7 +869,6 @@ void main() {
               onStop: () {},
               onPrevious: () {},
               onNext: () {},
-              onMore: () {},
             ),
           ),
         ),
@@ -936,7 +915,6 @@ void main() {
                       onStop: () {},
                       onPrevious: () {},
                       onNext: () {},
-                      onMore: () {},
                     ),
                   ),
                 );
@@ -984,7 +962,6 @@ void main() {
             onStop: () {},
             onPrevious: () {},
             onNext: () {},
-            onMore: () {},
           ),
         ),
       ),
@@ -998,32 +975,48 @@ void main() {
     await tester.pump();
   });
 
-  testWidgets('normal toolbar surfaces use translucent MAAB green', (
-    tester,
-  ) async {
-    await _pumpReader(
-      tester,
-      action: _FakeAudioAction(),
-      withInitialSelection: false,
-    );
-    final context = tester.element(
-      find.byKey(const ValueKey('quran-top-surface')),
-    );
-    final primary = context.appColors.primary;
-    final top = tester.widget<Material>(
-      find.byKey(const ValueKey('quran-top-surface')),
-    );
-    final bottom = tester.widget<Material>(
-      find.byKey(const ValueKey('quran-bottom-surface')),
-    );
+  testWidgets(
+    'reader uses one floating tools button and audio-only green bar',
+    (tester) async {
+      await _pumpReader(
+        tester,
+        action: _FakeAudioAction(),
+        withInitialSelection: false,
+      );
+      final context = tester.element(
+        find.byKey(const ValueKey('quran-floating-tools-button')),
+      );
+      final primary = context.appColors.primary;
+      final tools = tester.widget<Material>(
+        find.byKey(const ValueKey('quran-floating-tools-button')),
+      );
+      final bottom = tester.widget<Material>(
+        find.byKey(const ValueKey('quran-bottom-surface')),
+      );
+      final toolsRect = tester.getRect(
+        find.byKey(const ValueKey('quran-floating-tools-button')),
+      );
+      final ribbonRect = tester.getRect(
+        find.byKey(const ValueKey('quran-ribbon-handle')),
+      );
+      final ribbonPaint = tester.widget<CustomPaint>(
+        find.byKey(const ValueKey('quran-ribbon-fabric-visible-controls')),
+      );
+      final ribbonColor = (ribbonPaint.painter as dynamic).color as Color;
 
-    expect(top.color?.withValues(alpha: 1), primary);
-    expect(bottom.color?.withValues(alpha: 1), primary);
-    expect(top.color!.a, lessThan(1));
-    expect(bottom.color!.a, lessThan(1));
-  });
+      expect(find.byKey(const ValueKey('quran-top-surface')), findsNothing);
+      expect(find.byKey(const ValueKey('mushaf-top-index')), findsNothing);
+      expect(find.byKey(const ValueKey('mushaf-top-save-page')), findsNothing);
+      expect(toolsRect.left, 12);
+      expect((toolsRect.top - ribbonRect.top).abs(), lessThanOrEqualTo(8));
+      expect(tools.color, bottom.color);
+      expect(ribbonColor, bottom.color);
+      expect(bottom.color?.withValues(alpha: 1), primary);
+      expect(bottom.color!.a, lessThan(1));
+    },
+  );
 
-  testWidgets('lightweight top controls preserve selection semantics', (
+  testWidgets('opening tools overlay never changes Quran page bounds', (
     tester,
   ) async {
     await _pumpReader(
@@ -1034,14 +1027,19 @@ void main() {
       textScale: 1.3,
     );
 
-    expect(find.byKey(const ValueKey('mushaf-top-save-page')), findsOneWidget);
-    expect(find.byKey(const ValueKey('mushaf-top-highlight')), findsOneWidget);
-    expect(find.byKey(const ValueKey('mushaf-top-index')), findsOneWidget);
+    final pageView = find.byType(PageView);
+    final pageBounds = tester.getRect(pageView);
+    final painterBounds = _ayahPainter(tester).transform.destinationRect;
 
-    await tester.tap(find.byKey(const ValueKey('mushaf-top-highlight')));
-    await tester.pump();
-    expect(find.textContaining('حدّد آية أولًا'), findsOneWidget);
-    expect(find.byKey(const ValueKey('mushaf-selection-more')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('quran-floating-tools-button')));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(pageView), pageBounds);
+    expect(_ayahPainter(tester).transform.destinationRect, painterBounds);
+
+    await tester.tap(find.byKey(const ValueKey('quran-floating-tools-button')));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(pageView), pageBounds);
+    expect(_ayahPainter(tester).transform.destinationRect, painterBounds);
     expect(tester.takeException(), isNull);
   });
 
@@ -1117,7 +1115,7 @@ void main() {
   });
 
   testWidgets(
-    'More sheet keeps the required order and honest coming-soon rows',
+    'floating tools menu keeps order, dismisses safely, and invokes callbacks',
     (tester) async {
       var searches = 0;
       var jumps = 0;
@@ -1132,34 +1130,191 @@ void main() {
         },
       );
 
-      await tester.tap(find.byKey(const ValueKey('quran-primary-more')));
+      final tools = find.byKey(const ValueKey('quran-floating-tools-button'));
+      expect(tools, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('quran-floating-tools-list')),
+        findsNothing,
+      );
+
+      await tester.tap(tools);
       await tester.pumpAndSettle();
       const labels = [
-        'التفسير',
-        'الترجمة',
+        'فهرس القرآن',
+        'حفظ علامة',
+        'تمييز',
+        'تفسير',
+        'ترجمة',
+        'معاني الكلمات',
         'أحكام التجويد',
         'البحث',
         'الانتقال السريع',
         'دعاء ختم القرآن',
       ];
-      final tops = <double>[];
-      for (final label in labels) {
-        expect(find.text(label), findsOneWidget);
-        tops.add(tester.getTopLeft(find.text(label)).dy);
-      }
-      expect(tops, orderedEquals([...tops]..sort()));
-      expect(find.text('قريبًا'), findsNWidgets(2));
+      final list = find.byKey(const ValueKey('quran-floating-tools-list'));
+      final tooltips = tester
+          .widgetList<Tooltip>(
+            find.descendant(of: list, matching: find.byType(Tooltip)),
+          )
+          .toList();
+      expect(tooltips, hasLength(10));
+      expect(
+        tooltips.map((tooltip) => tooltip.message!.split('،').first),
+        orderedEquals(labels),
+      );
+      expect(
+        find.descendant(of: list, matching: find.byType(Icon)),
+        findsNWidgets(10),
+      );
+      expect(find.text('أدوات المصحف'), findsNothing);
+      expect(find.text('هنا أدوات القراءة والتدبر'), findsNothing);
+      expect(find.text('فهرس القرآن'), findsNothing);
       expect(find.text('مشاركة'), findsNothing);
+      final rail = tester.widget<Material>(
+        find.ancestor(of: list, matching: find.byType(Material)).first,
+      );
+      expect(rail.color!.a, greaterThan(.9));
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey('quran-floating-tools-rail')))
+            .height,
+        closeTo(490, 1),
+      );
+      final tajweedTap = tester.widget<InkWell>(
+        find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Tooltip &&
+                    widget.message?.startsWith('أحكام التجويد') == true,
+              ),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
+      expect(tajweedTap.onTap, isNotNull);
 
-      await tester.tap(find.text('البحث'));
+      await tester.tap(tools);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('quran-floating-tools-list')),
+        findsNothing,
+      );
+
+      await tester.tap(tools);
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(200, 400));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('quran-floating-tools-list')),
+        findsNothing,
+      );
+      expect(_selectedAyah(tester), isNull);
+
+      await tester.tap(tools);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (widget) => widget is Tooltip && widget.message == 'البحث',
+              ),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       expect(searches, 1);
+      expect(
+        find.byKey(const ValueKey('quran-floating-tools-list')),
+        findsNothing,
+      );
 
-      await tester.tap(find.byKey(const ValueKey('quran-primary-more')));
+      await tester.tap(tools);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('الانتقال السريع'));
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Tooltip && widget.message == 'الانتقال السريع',
+              ),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
       await tester.pumpAndSettle();
       expect(jumps, 1);
+      expect(
+        find.byKey(const ValueKey('quran-floating-tools-list')),
+        findsNothing,
+      );
+
+      await tester.tap(tools);
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Tajweed guide opens with eight entries and leaves page bounds unchanged',
+    (tester) async {
+      await _pumpReader(
+        tester,
+        action: _FakeAudioAction(),
+        withInitialSelection: false,
+      );
+
+      final pageView = find.byType(PageView);
+      final pageBounds = tester.getRect(pageView);
+      final painterBounds = _ayahPainter(tester).transform.destinationRect;
+      final tools = find.byKey(const ValueKey('quran-floating-tools-button'));
+
+      await tester.tap(tools);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .descendant(
+              of: find.byWidgetPredicate(
+                (widget) =>
+                    widget is Tooltip && widget.message == 'أحكام التجويد',
+              ),
+              matching: find.byType(InkWell),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('quran-floating-tools-list')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('quran-tajweed-guide-dialog')),
+        findsOneWidget,
+      );
+      expect(find.text('دليل ألوان التجويد'), findsOneWidget);
+      for (var index = 0; index < 8; index++) {
+        expect(
+          find.byKey(ValueKey('quran-tajweed-guide-entry-$index')),
+          findsOneWidget,
+        );
+      }
+      expect(tester.getRect(pageView), pageBounds);
+      expect(_ayahPainter(tester).transform.destinationRect, painterBounds);
+
+      await tester.tap(
+        find.byKey(const ValueKey('quran-tajweed-guide-close')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('quran-tajweed-guide-dialog')),
+        findsNothing,
+      );
+      expect(tester.getRect(pageView), pageBounds);
+      expect(_ayahPainter(tester).transform.destinationRect, painterBounds);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1267,7 +1422,7 @@ void _expectToolbarVisibility(
   expect(
     tester
         .widget<IgnorePointer>(
-          find.byKey(const ValueKey('quran-normal-top-visibility')),
+          find.byKey(const ValueKey('quran-normal-bottom-visibility')),
         )
         .ignoring,
     !normal,
@@ -1275,7 +1430,15 @@ void _expectToolbarVisibility(
   expect(
     tester
         .widget<IgnorePointer>(
-          find.byKey(const ValueKey('quran-normal-bottom-visibility')),
+          find.byKey(const ValueKey('quran-tools-visibility')),
+        )
+        .ignoring,
+    !normal,
+  );
+  expect(
+    tester
+        .widget<IgnorePointer>(
+          find.byKey(const ValueKey('quran-ribbon-visibility')),
         )
         .ignoring,
     !normal,

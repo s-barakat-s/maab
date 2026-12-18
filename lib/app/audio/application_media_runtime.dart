@@ -150,7 +150,11 @@ final class ApplicationMediaRuntime {
       // Kept stable for existing Android notification-channel compatibility.
       androidNotificationChannelId: 'com.mahmoudelnahrawy.tasbeh.adhkar',
       androidNotificationChannelName: 'تشغيل الأذكار',
+      // Keep the media foreground service (and its notification) alive
+      // while paused/reconnecting so Samsung background limits cannot
+      // kill a live radio session the user left playing.
       androidNotificationOngoing: false,
+      androidStopForegroundOnPause: false,
     ),
   );
 }
@@ -166,7 +170,8 @@ final class _MediaControllerRouter extends ChangeNotifier
     implements
         ApplicationMediaController,
         ApplicationMediaSupplementProvider,
-        ApplicationMediaAudibilityProvider {
+        ApplicationMediaAudibilityProvider,
+        ApplicationMediaAutoResumeProvider {
   ApplicationMediaController? _active;
   Future<bool>? _activation;
   final ValueNotifier<Duration> _position = ValueNotifier(Duration.zero);
@@ -180,6 +185,22 @@ final class _MediaControllerRouter extends ChangeNotifier
     return active is ApplicationMediaAudibilityProvider
         ? (active as ApplicationMediaAudibilityProvider).isAudible
         : active?.isPlaying ?? false;
+  }
+
+  @override
+  bool get allowsInterruptionAutoResume {
+    final active = _active;
+    return active is ApplicationMediaAutoResumeProvider &&
+        (active as ApplicationMediaAutoResumeProvider)
+            .allowsInterruptionAutoResume;
+  }
+
+  @override
+  int get playbackIntentRevision {
+    final active = _active;
+    return active is ApplicationMediaAutoResumeProvider
+        ? (active as ApplicationMediaAutoResumeProvider).playbackIntentRevision
+        : -1;
   }
 
   @override
@@ -333,9 +354,7 @@ final class _ApplicationAudioHandler extends BaseAudioHandler {
                 controls.length < 3 ? controls.length : 3,
                 (index) => index,
               ),
-        processingState: controller.isActive
-            ? AudioProcessingState.ready
-            : AudioProcessingState.idle,
+        processingState: _processingStateFor(controller.activeController),
         playing: playing,
         updatePosition: controller.position,
         speed: controller.speed,
@@ -347,12 +366,33 @@ final class _ApplicationAudioHandler extends BaseAudioHandler {
     queue.add(controller.queue.map(_toMediaItem).toList(growable: false));
   }
 
+  /// Live-aware controllers publish connecting/buffering precision;
+  /// everything else keeps the existing ready/idle mapping.
+  AudioProcessingState _processingStateFor(ApplicationMediaController? active) {
+    if (active is ApplicationMediaProcessingStateProvider) {
+      return switch ((active as ApplicationMediaProcessingStateProvider)
+          .processingState) {
+        ApplicationMediaProcessingState.idle => AudioProcessingState.idle,
+        ApplicationMediaProcessingState.loading => AudioProcessingState.loading,
+        ApplicationMediaProcessingState.buffering =>
+          AudioProcessingState.buffering,
+        ApplicationMediaProcessingState.ready => AudioProcessingState.ready,
+      };
+    }
+    return controller.isActive
+        ? AudioProcessingState.ready
+        : AudioProcessingState.idle;
+  }
+
   MediaItem _toMediaItem(ApplicationMediaMetadata metadata) => MediaItem(
     id: metadata.id,
     title: metadata.title,
     album: metadata.album,
     artist: metadata.artist,
-    duration: metadata.duration,
+    // Live streams have no recording duration; the internal non-null
+    // contract keeps Duration.zero while the platform item stays
+    // unbounded.
+    duration: metadata.isLive ? null : metadata.duration,
   );
 
   @override

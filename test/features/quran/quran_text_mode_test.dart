@@ -1,10 +1,15 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/core/theme/rafiqi_palette.dart';
+import 'package:tasbeh/features/quran/application/meanings/offline_seraj_meanings.dart';
 import 'package:tasbeh/features/quran/application/text/quran_text_mode_controller.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_audio_runtime.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_audio_preflight.dart';
@@ -18,6 +23,8 @@ import 'package:tasbeh/features/quran/domain/mushaf/mushaf_models.dart';
 import 'package:tasbeh/features/quran/domain/navigation/quran_navigation.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
 import 'package:tasbeh/features/quran/presentation/quran_reader_screen.dart';
+import 'package:tasbeh/features/quran/presentation/quran_word_meaning_popup.dart';
+import 'package:tasbeh/features/settings/data/repositories/app_preferences_repository.dart';
 
 import '../../../tool/quran/build_quran_core.dart';
 
@@ -25,10 +32,39 @@ void main() {
   late Directory temporary;
   late Database database;
   late SqfliteQuranRepository repository;
+  late Database meaningDatabase;
+  late SqfliteQuranRepository meaningRepository;
 
   setUpAll(() async {
     sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    SharedPreferences.setMockInitialValues({});
+    await AppPreferencesRepository.instance.initialize();
+    await AppPreferencesRepository.instance.setQuranWordMeaningsEnabled(false);
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMessageHandler('flutter/assets', (message) async {
+          if (message == null) return null;
+          final key = utf8.decode(
+            message.buffer.asUint8List(
+              message.offsetInBytes,
+              message.lengthInBytes,
+            ),
+          );
+          final file = switch (key) {
+            'quran_research/quranenc_arabic_seraj/arabic_seraj.sqlite' => File(
+              'quran_resources/quranenc_arabic_seraj/source/arabic_seraj.sqlite',
+            ),
+            'quran_research/quranenc_arabic_seraj/quranenc_arabic_seraj_manifest.json' =>
+              File(
+                'quran_resources/quranenc_arabic_seraj/quranenc_arabic_seraj_manifest.json',
+              ),
+            _ => null,
+          };
+          if (file == null) return null;
+          return ByteData.sublistView(await file.readAsBytes());
+        });
     temporary = await Directory.systemTemp.createTemp('maab_quran_text_');
+    await databaseFactoryFfi.setDatabasesPath(temporary.path);
     final file = File('${temporary.path}/core.db');
     await buildQuranCore(
       sourceFile: File(
@@ -43,10 +79,21 @@ void main() {
       options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
     );
     repository = SqfliteQuranRepository(database);
+    meaningDatabase = await databaseFactoryFfi.openDatabase(
+      File('quran_resources/qpc_research_core/quran_core.db').absolute.path,
+      options: OpenDatabaseOptions(readOnly: true, singleInstance: false),
+    );
+    meaningRepository = SqfliteQuranRepository(meaningDatabase);
   });
 
   tearDownAll(() async {
     await database.close();
+    await meaningDatabase.close();
+    await databaseFactoryFfi.deleteDatabase(
+      '${temporary.path}/arabic_seraj_v1.db',
+    );
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMessageHandler('flutter/assets', null);
     await temporary.delete(recursive: true);
   });
 
@@ -86,6 +133,18 @@ void main() {
     controller.dispose();
   });
 
+  test('Text Mode resolves Seraj matches through the shared policy', () async {
+    final ayah = await meaningRepository.getAyah(const AyahKey(1, 1));
+
+    final matches = await OfflineSerajMeaningsRepository.instance.resolveAyah(
+      ayah!,
+    );
+
+    expect(matches, hasLength(2));
+    expect(matches.first.startWord, 1);
+    expect(matches.first.endWord, 2);
+  });
+
   testWidgets('Text Mode opens on the requested semantic Ayah', (tester) async {
     final target = QuranNavigationTarget(
       ayahKey: const AyahKey(1, 2),
@@ -113,6 +172,33 @@ void main() {
     expect(find.text('النص'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'production reader defaults to Paper without a Text Mode action',
+    (tester) async {
+      const target = QuranNavigationTarget(
+        ayahKey: AyahKey(1, 1),
+        pageKey: MushafPageKey(MushafEditionId('synthetic-edition'), 1),
+      );
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: QuranReaderScreen(
+              repository: _TextFixtureRepository(),
+              target: target,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.text('المصحف الدلالي محدد تقنيًا'), findsOneWidget);
+      expect(find.text('وضع النص'), findsNothing);
+      expect(find.text('النص'), findsNothing);
+      expect(find.byType(SegmentedButton<QuranReadingMode>), findsNothing);
+    },
+  );
 
   testWidgets('selected Ayah Listen action starts the exact semantic Ayah', (
     tester,
@@ -191,6 +277,194 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('Text Mode keeps only one meaning popup across Ayahs', (
+    tester,
+  ) async {
+    await AppPreferencesRepository.instance.setQuranWordMeaningsEnabled(true);
+    final primedMatches = await tester.runAsync(() async {
+      final first = await meaningRepository.getAyah(const AyahKey(1, 1));
+      return OfflineSerajMeaningsRepository.instance.resolveAyah(first!);
+    });
+    expect(primedMatches, isNotEmpty);
+    await _pumpMeaningReader(tester, meaningRepository);
+    const firstAyah = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+    const secondAyah = 'ٱلۡحَمۡدُ لِلَّهِ رَبِّ ٱلۡعَٰلَمِينَ';
+
+    await _waitForMeaningRecognizers(tester, firstAyah);
+    await _tapAyahWord(tester, firstAyah, 1);
+    expect(
+      find.byKey(const ValueKey('quran-word-meaning-popup')),
+      findsOneWidget,
+    );
+    final firstSource = tester
+        .widget<QuranAnchoredMeaningPopup>(
+          find.byType(QuranAnchoredMeaningPopup),
+        )
+        .match
+        .entry
+        .sourceText;
+
+    await _waitForMeaningRecognizers(tester, secondAyah);
+    await _tapAyahWord(tester, secondAyah, 3);
+
+    expect(
+      find.byKey(const ValueKey('quran-word-meaning-popup')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<QuranAnchoredMeaningPopup>(
+            find.byType(QuranAnchoredMeaningPopup),
+          )
+          .match
+          .entry
+          .sourceText,
+      isNot(firstSource),
+    );
+  });
+
+  testWidgets('Text Mode opens a compact popup for an eligible word', (
+    tester,
+  ) async {
+    await AppPreferencesRepository.instance.setQuranWordMeaningsEnabled(true);
+    final primedMatches = await tester.runAsync(() async {
+      final first = await meaningRepository.getAyah(const AyahKey(1, 1));
+      return OfflineSerajMeaningsRepository.instance.resolveAyah(first!);
+    });
+    expect(primedMatches, isNotEmpty);
+    await _pumpMeaningReader(tester, meaningRepository);
+    const firstAyah = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+    await _waitForMeaningRecognizers(tester, firstAyah);
+
+    await _tapAyahWord(tester, firstAyah, 1);
+
+    expect(
+      find.byKey(const ValueKey('quran-word-meaning-popup')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Text Mode toggles the active word popup off', (tester) async {
+    const firstAyah = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+    await _openMeaningPopup(tester, meaningRepository, firstAyah, 1);
+
+    await _tapAyahWord(tester, firstAyah, 1);
+
+    expect(
+      find.byKey(const ValueKey('quran-word-meaning-popup')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('Text Mode dismisses the meaning popup on outside tap', (
+    tester,
+  ) async {
+    const firstAyah = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+    await _openMeaningPopup(tester, meaningRepository, firstAyah, 1);
+
+    await tester.tapAt(const Offset(4, 400));
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('quran-word-meaning-popup')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('Text Mode dismisses the meaning popup when toggled off', (
+    tester,
+  ) async {
+    const firstAyah = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+    await _openMeaningPopup(tester, meaningRepository, firstAyah, 1);
+
+    await tester.tap(
+      find.byKey(const ValueKey('quran-text-word-meanings-toggle')),
+    );
+    await tester.pump();
+
+    expect(
+      tester
+          .widget<IconButton>(
+            find.byKey(const ValueKey('quran-text-word-meanings-toggle')),
+          )
+          .isSelected,
+      isFalse,
+    );
+    await tester.pump();
+    expect(
+      find.byKey(const ValueKey('quran-word-meaning-popup')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('Text Mode consumes Back to dismiss the meaning popup', (
+    tester,
+  ) async {
+    const firstAyah = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+    await _openMeaningPopup(tester, meaningRepository, firstAyah, 1);
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('quran-word-meaning-popup')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('quran-text-word-meanings-toggle')),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('Text Mode dismisses the meaning popup when scrolling', (
+    tester,
+  ) async {
+    const firstAyah = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+    await _openMeaningPopup(tester, meaningRepository, firstAyah, 1);
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -160));
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('quran-word-meaning-popup')),
+      findsNothing,
+    );
+  });
+
+  testWidgets('Text Mode safely disposes an active meaning popup', (
+    tester,
+  ) async {
+    const firstAyah = 'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ';
+    await _openMeaningPopup(tester, meaningRepository, firstAyah, 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Text Mode persists the meanings toggle preference', (
+    tester,
+  ) async {
+    await AppPreferencesRepository.instance.setQuranWordMeaningsEnabled(false);
+    await _pumpMeaningReader(tester, meaningRepository);
+    final toggle = find.byKey(
+      const ValueKey('quran-text-word-meanings-toggle'),
+    );
+    expect(tester.widget<IconButton>(toggle).isSelected, isFalse);
+
+    await tester.tap(toggle);
+    await tester.pump();
+
+    final stored = await SharedPreferences.getInstance();
+    expect(
+      AppPreferencesRepository.instance.value.quranWordMeaningsEnabled,
+      isTrue,
+    );
+    expect(stored.getBool('quran_word_meanings'), isTrue);
+    await AppPreferencesRepository.instance.setQuranWordMeaningsEnabled(false);
+  });
+
   test('release configuration disables the prototype audio entry point', () {
     expect(quranPrototypeAudioEnabled(isReleaseMode: true), isFalse);
     expect(
@@ -199,6 +473,121 @@ void main() {
     );
     expect(quranPrototypeAudioEnabled(isReleaseMode: false), isTrue);
   });
+}
+
+Future<void> _pumpMeaningReader(
+  WidgetTester tester,
+  QuranRepository repository,
+) async {
+  final target = QuranNavigationTarget(
+    ayahKey: const AyahKey(1, 1),
+    pageKey: MushafPageKey(MushafEditionId('text-meaning-test'), 1),
+  );
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: buildRafiqiTheme(
+        palette: RafiqiPalette.rafiqi,
+        brightness: Brightness.light,
+      ),
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: QuranReaderScreen(
+          repository: repository,
+          target: target,
+          initialMode: QuranReadingMode.text,
+        ),
+      ),
+    ),
+  );
+  for (var attempt = 0; attempt < 50; attempt++) {
+    if (_ayahRichText(
+      'بِسۡمِ ٱللَّهِ ٱلرَّحۡمَٰنِ ٱلرَّحِيمِ',
+    ).evaluate().isNotEmpty) {
+      return;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+  }
+  final visibleText = tester
+      .widgetList<Text>(find.byType(Text))
+      .map((widget) => widget.data ?? widget.textSpan?.toPlainText() ?? '')
+      .where((text) => text.isNotEmpty)
+      .join(' | ');
+  fail('Text Mode did not render the requested Surah: $visibleText');
+}
+
+Future<void> _openMeaningPopup(
+  WidgetTester tester,
+  QuranRepository repository,
+  String ayahText,
+  int wordNumber,
+) async {
+  await AppPreferencesRepository.instance.setQuranWordMeaningsEnabled(true);
+  await _pumpMeaningReader(tester, repository);
+  await _waitForMeaningRecognizers(tester, ayahText);
+  await _tapAyahWord(tester, ayahText, wordNumber);
+  expect(
+    find.byKey(const ValueKey('quran-word-meaning-popup')),
+    findsOneWidget,
+  );
+}
+
+Finder _ayahRichText(String ayahText) => find.byWidgetPredicate(
+  (widget) => widget is RichText && widget.text.toPlainText() == ayahText,
+);
+
+Future<void> _waitForMeaningRecognizers(
+  WidgetTester tester,
+  String ayahText,
+) async {
+  for (var attempt = 0; attempt < 50; attempt++) {
+    final richText = tester.widget<RichText>(_ayahRichText(ayahText));
+    var hasRecognizer = false;
+    richText.text.visitChildren((child) {
+      if (child is TextSpan && child.recognizer != null) {
+        hasRecognizer = true;
+      }
+      return !hasRecognizer;
+    });
+    if (hasRecognizer) {
+      return;
+    }
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+  }
+  final toggle = tester.widget<IconButton>(
+    find.byKey(const ValueKey('quran-text-word-meanings-toggle')),
+  );
+  fail(
+    'Meaning recognizers did not resolve for $ayahText; '
+    'toggle selected=${toggle.isSelected}',
+  );
+}
+
+Future<void> _tapAyahWord(
+  WidgetTester tester,
+  String ayahText,
+  int wordNumber,
+) async {
+  final word = ayahText.split(' ')[wordNumber - 1];
+  final richText = tester.widget<RichText>(_ayahRichText(ayahText));
+  TapGestureRecognizer? recognizer;
+  richText.text.visitChildren((child) {
+    if (child is TextSpan &&
+        child.text == word &&
+        child.recognizer is TapGestureRecognizer) {
+      recognizer = child.recognizer! as TapGestureRecognizer;
+      return false;
+    }
+    return true;
+  });
+  expect(recognizer, isNotNull);
+  recognizer!.onTap!();
+  await tester.pump();
 }
 
 final class _FakeAudioAction extends ChangeNotifier

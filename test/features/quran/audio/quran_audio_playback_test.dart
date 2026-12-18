@@ -1117,7 +1117,7 @@ class _FakePlayer implements ApplicationMediaPlayer {
   }
 
   @override
-  Future<Duration?> play(ApplicationMediaSource source) {
+  Future<Duration?> play(ApplicationMediaSource source, {Duration initialPosition = Duration.zero}) {
     playCalls++;
     _completion = Completer<Duration?>();
     return _completion!.future;
@@ -1398,6 +1398,8 @@ final class _FakeSession implements AudioSessionGateway {
   @override
   Stream<void> get becomingNoisyEvents => _noisy.stream;
   @override
+  Future<void> configureForLiveRadio() async {}
+
   Future<void> configureForSpokenAudio() async {}
   Future<void> dispose() async {
     await _interruptions.close();

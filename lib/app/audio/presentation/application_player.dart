@@ -6,6 +6,10 @@ import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_repeat_state.dart';
 import 'package:tasbeh/features/quran/presentation/quran_routes.dart';
+import 'package:tasbeh/features/radio/application/radio_media_controller.dart';
+import 'package:tasbeh/features/radio/presentation/radio_routes.dart';
+import 'package:tasbeh/features/radio/presentation/widgets/radio_full_player_view.dart';
+import 'package:tasbeh/features/radio/presentation/widgets/radio_mini_player_view.dart';
 import 'package:tasbeh/shared/widgets/app_glass_surface.dart';
 
 const applicationMiniPlayerKey = ValueKey('application-mini-player');
@@ -27,7 +31,11 @@ class ApplicationPlayerNavigatorObserver extends NavigatorObserver
 
   bool get suppressesMiniPlayer =>
       _routes.isNotEmpty &&
-      _routes.last.settings.name == quranReaderRouteName;
+      (_routes.last.settings.name == quranReaderRouteName ||
+          // The Radio Home shows the embedded cabinet; the shared mini
+          // player stays hidden there to avoid overlapping controls.
+          _routes.last.settings.name == radioHomeRouteName ||
+          _routes.last.settings.name == radioLandscapeRouteName);
 
   void _publish() {
     if (_disposed || _publishScheduled) return;
@@ -90,11 +98,21 @@ class ApplicationPlayerOverlay extends StatelessWidget {
     required this.controller,
     required this.navigationObserver,
     required this.child,
+    this.radioCabinetNotifier,
     super.key,
   });
 
   final ApplicationMediaController controller;
   final ApplicationPlayerNavigatorObserver navigationObserver;
+
+  /// Maintained by the app shell: true while the Radio tab's embedded
+  /// cabinet is the visible main-shell surface AND Radio is the current
+  /// audio owner. Suppresses only the redundant Radio mini player; an
+  /// active Quran or Adhkar session is never suppressed by Radio tab
+  /// selection, and pushed Radio routes (category, search, favorites,
+  /// collections) keep their shared mini player.
+  final ValueNotifier<bool>? radioCabinetNotifier;
+
   final Widget child;
 
   static double bottomInsetOf(BuildContext context) =>
@@ -105,15 +123,28 @@ class ApplicationPlayerOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final radioCabinet = radioCabinetNotifier;
     return AnimatedBuilder(
-      animation: Listenable.merge([controller, navigationObserver]),
+      animation: Listenable.merge([
+        controller,
+        navigationObserver,
+        ?radioCabinet,
+      ]),
       child: child,
       builder: (context, child) {
         final mediaQuery = MediaQuery.of(context);
+        // Radio's embedded cabinet suppression applies only on the bare
+        // main shell — pushed Radio routes re-show the shared mini
+        // player, matching the existing route-name suppression for the
+        // pushed Radio home.
+        final radioCabinetSuppresses =
+            (radioCabinet?.value ?? false) &&
+            navigationObserver.pageDepth <= 1;
         final visible =
             _hasPlayableItem(controller) &&
             controller.metadata != null &&
             !navigationObserver.suppressesMiniPlayer &&
+            !radioCabinetSuppresses &&
             !navigationObserver.isCoveredByPopup;
         final onMainShell = navigationObserver.pageDepth <= 1;
         final playerInset = visible
@@ -276,6 +307,16 @@ class _MiniPlayerCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     final capabilities = controller.capabilities;
+    // The active media owner's typed supplement decides which presentation
+    // renders; Radio is never inferred from titles, IDs, or labels.
+    final radio = _radioControllerOf(controller);
+    if (radio != null) {
+      return AppGlassSurface(
+        borderRadius: BorderRadius.circular(22),
+        borderColor: colors.outlineStrong,
+        child: RadioMiniPlayerView(controller: radio, onOpen: onOpen),
+      );
+    }
     final playPauseAction = _playPauseAction(controller);
     return AppGlassSurface(
       borderRadius: BorderRadius.circular(22),
@@ -496,6 +537,11 @@ class _ApplicationFullPlayerState extends State<ApplicationFullPlayer> {
     final controller = widget.controller;
     final metadata = controller.metadata;
     final colors = context.appColors;
+    // The active media owner's typed supplement picks the presentation:
+    // Radio renders the vintage expanded player; everything else keeps the
+    // existing recording-style layout unchanged. Ownership switches while
+    // the sheet is open swap the presentation live.
+    final radio = _radioControllerOf(controller);
     return Directionality(
       textDirection: TextDirection.rtl,
       child: FractionallySizedBox(
@@ -507,62 +553,80 @@ class _ApplicationFullPlayerState extends State<ApplicationFullPlayer> {
           borderRadius: const BorderRadius.vertical(top: Radius.circular(30)),
           child: SafeArea(
             top: false,
-            child: SingleChildScrollView(
-              padding: const EdgeInsetsDirectional.fromSTEB(20, 8, 20, 24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _PlayerHeader(
-                    contentType: metadata?.album,
-                    onClose: () => Navigator.of(context).pop(),
+            child: radio != null
+                ? SingleChildScrollView(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      8,
+                      20,
+                      24,
+                    ),
+                    child: RadioFullPlayerView(
+                      controller: radio,
+                      onClose: () => Navigator.of(context).pop(),
+                    ),
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsetsDirectional.fromSTEB(
+                      20,
+                      8,
+                      20,
+                      24,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _PlayerHeader(
+                          contentType: metadata?.album,
+                          onClose: () => Navigator.of(context).pop(),
+                        ),
+                        const SizedBox(height: 20),
+                        if (metadata == null)
+                          _EmptyPlayer(colors: colors)
+                        else ...[
+                          _NowPlayingSummary(
+                            metadata: metadata,
+                            queueIndex: controller.queueIndex,
+                            queueLength: controller.queue.length,
+                          ),
+                          const SizedBox(height: 24),
+                          _PlayerProgress(
+                            controller: controller,
+                            duration: metadata.duration,
+                            dragPosition: _dragPosition,
+                            onDragStarted: (position) {
+                              setState(() => _dragPosition = position);
+                            },
+                            onDragChanged: (position) {
+                              setState(() => _dragPosition = position);
+                            },
+                            onDragEnded: (position) {
+                              setState(() => _dragPosition = null);
+                              unawaited(controller.seek(position));
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                          _FullTransportControls(controller: controller),
+                          const SizedBox(height: 24),
+                          _SpeedSelector(controller: controller),
+                          if (_quranMemorizationControls(controller)
+                              case final memorization?) ...[
+                            const SizedBox(height: 24),
+                            _QuranMemorizationSection(
+                              controls: memorization,
+                              rangeLength: controller.queue.length,
+                            ),
+                          ] else ...[
+                            const SizedBox(height: 24),
+                            _QueueView(
+                              items: controller.queue,
+                              activeIndex: controller.queueIndex,
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
                   ),
-                  const SizedBox(height: 20),
-                  if (metadata == null)
-                    _EmptyPlayer(colors: colors)
-                  else ...[
-                    _NowPlayingSummary(
-                      metadata: metadata,
-                      queueIndex: controller.queueIndex,
-                      queueLength: controller.queue.length,
-                    ),
-                    const SizedBox(height: 24),
-                    _PlayerProgress(
-                      controller: controller,
-                      duration: metadata.duration,
-                      dragPosition: _dragPosition,
-                      onDragStarted: (position) {
-                        setState(() => _dragPosition = position);
-                      },
-                      onDragChanged: (position) {
-                        setState(() => _dragPosition = position);
-                      },
-                      onDragEnded: (position) {
-                        setState(() => _dragPosition = null);
-                        unawaited(controller.seek(position));
-                      },
-                    ),
-                    const SizedBox(height: 16),
-                    _FullTransportControls(controller: controller),
-                    const SizedBox(height: 24),
-                    _SpeedSelector(controller: controller),
-                    if (_quranMemorizationControls(controller)
-                        case final memorization?) ...[
-                      const SizedBox(height: 24),
-                      _QuranMemorizationSection(
-                        controls: memorization,
-                        rangeLength: controller.queue.length,
-                      ),
-                    ] else ...[
-                      const SizedBox(height: 24),
-                      _QueueView(
-                        items: controller.queue,
-                        activeIndex: controller.queueIndex,
-                      ),
-                    ],
-                  ],
-                ],
-              ),
-            ),
           ),
         ),
       ),
@@ -1322,6 +1386,18 @@ class _EmptyPlayer extends StatelessWidget {
 
 bool _hasPlayableItem(ApplicationMediaController controller) =>
     controller.isActive && controller.metadata != null;
+
+/// Resolves the Radio feature controller when — and only when — it is the
+/// actual active media owner, via the router's opaque typed supplement.
+/// No titles, IDs, or labels are inspected.
+RadioMediaController? _radioControllerOf(
+  ApplicationMediaController controller,
+) {
+  if (controller is! ApplicationMediaSupplementProvider) return null;
+  final supplement =
+      (controller as ApplicationMediaSupplementProvider).mediaSupplement;
+  return supplement is RadioMediaController ? supplement : null;
+}
 
 QuranMemorizationControls? _quranMemorizationControls(
   ApplicationMediaController controller,

@@ -12,18 +12,23 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late List<String> messages;
+  late ValueNotifier<bool> radioCabinetNotifier;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     await DailyWirdRepository.instance.initialize();
     messages = [];
+    radioCabinetNotifier = ValueNotifier<bool>(false);
     QuranPerformanceTrace.debugConfigure(
       isEnabled: true,
       sink: messages.add,
     );
   });
 
-  tearDown(QuranPerformanceTrace.debugRestoreDefaults);
+  tearDown(() {
+    radioCabinetNotifier.dispose();
+    QuranPerformanceTrace.debugRestoreDefaults();
+  });
 
   Widget createShell() => MaterialApp(
     theme: buildRafiqiTheme(
@@ -35,6 +40,7 @@ void main() {
       onAdhkarVibrationChanged: _ignoreBoolean,
       adhkarSoundEnabled: false,
       onAdhkarSoundChanged: _ignoreBoolean,
+      radioCabinetNotifier: radioCabinetNotifier,
     ),
   );
 

@@ -269,6 +269,8 @@ final class _FakeAudioSessionGateway implements AudioSessionGateway {
   Stream<void> get becomingNoisyEvents => _becomingNoisy.stream;
 
   @override
+  Future<void> configureForLiveRadio() async {}
+
   Future<void> configureForSpokenAudio() async {
     configureCalls++;
   }

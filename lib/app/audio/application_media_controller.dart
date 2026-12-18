@@ -8,6 +8,7 @@ class ApplicationMediaMetadata {
     required this.duration,
     this.artist,
     this.contextLabel,
+    this.isLive = false,
   });
 
   final String id;
@@ -16,6 +17,14 @@ class ApplicationMediaMetadata {
   final Duration duration;
   final String? artist;
   final String? contextLabel;
+
+  /// Whether this media is a live stream with no finite recording
+  /// duration.
+  ///
+  /// Live metadata keeps the internal non-null [duration] contract at
+  /// [Duration.zero], and the platform media handler must not publish a
+  /// finite MediaItem duration for it.
+  final bool isLive;
 }
 
 class ApplicationMediaCapabilities {
@@ -75,4 +84,28 @@ abstract interface class ApplicationMediaSupplementProvider {
 /// Optional distinction between an active session and audible media output.
 abstract interface class ApplicationMediaAudibilityProvider {
   bool get isAudible;
+}
+
+/// Application-neutral processing state for the platform media session.
+enum ApplicationMediaProcessingState { idle, loading, buffering, ready }
+
+/// Optional processing-state precision for controllers that stream live
+/// media.
+///
+/// Absent implementations keep the existing ready/idle publication.
+abstract interface class ApplicationMediaProcessingStateProvider {
+  ApplicationMediaProcessingState get processingState;
+}
+
+/// Optional capability: the controller allows automatic resume after a
+/// temporary audio interruption that the system itself ended.
+///
+/// Only controllers that opt in are resumed; every other feature keeps
+/// the pause-and-wait-for-the-user behavior. [playbackIntentRevision]
+/// changes whenever the user's playback intent changes (manual play,
+/// pause, stop, selection change, session end), so an interruption
+/// resume can prove the user did not intervene while interrupted.
+abstract interface class ApplicationMediaAutoResumeProvider {
+  bool get allowsInterruptionAutoResume;
+  int get playbackIntentRevision;
 }

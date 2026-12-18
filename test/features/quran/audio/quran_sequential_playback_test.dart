@@ -898,7 +898,7 @@ final class _SequencePlayer implements ApplicationMediaPlayer {
   @override
   Stream<Duration> get positionStream => _positions.stream;
   @override
-  Future<Duration?> play(ApplicationMediaSource source) {
+  Future<Duration?> play(ApplicationMediaSource source, {Duration initialPosition = Duration.zero}) {
     playCalls++;
     sources.add(source);
     final completion = Completer<Duration?>();
