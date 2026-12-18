@@ -44,28 +44,7 @@ class _DhikrCard extends StatelessWidget {
             children: [
               Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 13,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.counterSurface,
-                    borderRadius: BorderRadius.circular(13),
-                    border: Border.all(
-                      color: colors.outline.withValues(alpha: .7),
-                    ),
-                  ),
-                  child: Text(
-                    item.isPrelude
-                        ? 'مقدمة الورد'
-                        : '${ArabicNumerals.integer(remaining)} ${remaining == 1 ? 'مرة متبقية' : 'مرات متبقية'}',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: colors.secondary,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
+                child: _DhikrCounter(item: item, remaining: remaining),
               ),
               Expanded(
                 child: Center(
@@ -145,6 +124,132 @@ class _DhikrCard extends StatelessWidget {
     );
     if (!enabled) return card;
     return _DhikrDetailsTransition(item: item, child: card);
+  }
+}
+
+/// Counter pill: remaining is the hero number, with done/original and a
+/// calm progress bar so every tap gives instant, readable feedback.
+class _DhikrCounter extends StatelessWidget {
+  const _DhikrCounter({
+    required this.item,
+    required this.remaining,
+    this.compact = false,
+  });
+
+  final DhikrItem item;
+  final int remaining;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    final total = item.repeatCount;
+    final safeRemaining = remaining.clamp(0, total);
+    final done = total - safeRemaining;
+    final complete = !item.isPrelude && safeRemaining == 0;
+    return Container(
+      width: item.isPrelude
+          ? null
+          : (compact ? 176 : 216) *
+                MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.7),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 12 : 14,
+        vertical: compact ? 8 : 10,
+      ),
+      decoration: BoxDecoration(
+        color: colors.counterSurface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: complete
+              ? colors.progress
+              : colors.outline.withValues(alpha: .7),
+        ),
+      ),
+      child: item.isPrelude
+          ? Text(
+              'مقدمة الورد',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                color: colors.secondary,
+                fontWeight: FontWeight.w700,
+              ),
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    if (complete)
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: compact ? 22 : 26,
+                        color: colors.progress,
+                      )
+                    else
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 180),
+                        transitionBuilder: (child, animation) =>
+                            ScaleTransition(
+                              scale: Tween<double>(
+                                begin: 1.25,
+                                end: 1,
+                              ).animate(animation),
+                              child: FadeTransition(
+                                opacity: animation,
+                                child: child,
+                              ),
+                            ),
+                        child: Text(
+                          ArabicNumerals.integer(safeRemaining),
+                          key: ValueKey(safeRemaining),
+                          style: TextStyle(
+                            fontFamily: AppFonts.ui,
+                            fontSize: compact ? 22 : 26,
+                            height: 1,
+                            fontWeight: FontWeight.w800,
+                            color: colors.secondary,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(width: 6),
+                    Text(
+                      complete ? 'اكتمل' : 'متبقية',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: colors.textPrimary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        'تم ${ArabicNumerals.integer(done)} من ${ArabicNumerals.integer(total)}',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        textAlign: TextAlign.end,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 7),
+                TweenAnimationBuilder<double>(
+                  tween: Tween(end: total == 0 ? 0 : done / total),
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) => ClipRRect(
+                    borderRadius: BorderRadius.circular(999),
+                    child: LinearProgressIndicator(
+                      value: value,
+                      minHeight: 5,
+                      backgroundColor: colors.outline.withValues(alpha: .35),
+                      color: colors.progress,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+    );
   }
 }
 

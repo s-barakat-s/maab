@@ -1,5 +1,8 @@
 part of '../../screens/wird_reader_screen.dart';
 
+/// Top listening bar inside a wird (e.g. morning adhkar).
+/// Tap opens the reciter sheet; while this wird plays it becomes a
+/// green MAAB player strip with pause/resume, stop and progress.
 class _CollectionAudioBar extends StatelessWidget {
   const _CollectionAudioBar({
     required this.audio,
@@ -23,79 +26,210 @@ class _CollectionAudioBar extends StatelessWidget {
       (value) => value.id == reciterId,
       orElse: () => manifests.reciters.first,
     );
-    final playingThisCollection =
+    final active =
         audio?.selectedCollectionId == collectionId && audio!.isActive;
+    final playing = active && audio!.status == DhikrPlaybackStatus.playing;
+    final largeText = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    // On the green strip text/icons flip to onPrimary; idle keeps theme text.
+    final titleColor = active ? colors.onPrimary : colors.textPrimary;
+    final subtitleColor = active
+        ? colors.onPrimary.withValues(alpha: .82)
+        : colors.textSecondary;
+    final queueIndex = active ? audio!.mediaQueueIndex : null;
+    final queueLength = active ? audio!.mediaQueue.length : 0;
+
     return Semantics(
       container: true,
-      label: 'تشغيل صوتي للأذكار',
-      child: Material(
-        color: colors.surfaceSoft,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: initializing ? null : onOpen,
-          borderRadius: BorderRadius.circular(16),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Padding(
-              padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 8, 6),
-              child: Row(
-                children: [
-                  Icon(
-                    playingThisCollection
-                        ? Icons.graphic_eq_rounded
-                        : Icons.headphones_rounded,
-                    color: colors.secondary,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+      label: active ? 'جارٍ تشغيل الورد صوتيًا' : 'تشغيل صوتي للأذكار',
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 300),
+        decoration: BoxDecoration(
+          gradient: active
+              ? LinearGradient(
+                  colors: [colors.primary, colors.secondary],
+                  begin: AlignmentDirectional.topStart,
+                  end: AlignmentDirectional.bottomEnd,
+                )
+              : null,
+          color: active ? null : colors.surfaceSoft,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: active
+                ? colors.secondary.withValues(alpha: .6)
+                : colors.outlineStrong.withValues(alpha: .8),
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: (active ? colors.primary : colors.textPrimary).withValues(
+                alpha: active ? .28 : .06,
+              ),
+              blurRadius: active ? 18 : 10,
+              offset: const Offset(0, 6),
+            ),
+          ],
+        ),
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(22),
+          child: InkWell(
+            onTap: initializing ? null : onOpen,
+            borderRadius: BorderRadius.circular(22),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 64),
+              child: Padding(
+                padding: const EdgeInsetsDirectional.fromSTEB(12, 10, 8, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
                       children: [
-                        Text(
-                          playingThisCollection
-                              ? 'جارٍ تشغيل الورد'
-                              : 'الاستماع إلى الورد',
-                          style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: active
+                                ? colors.onPrimary.withValues(alpha: .18)
+                                : colors.selected,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            active
+                                ? Icons.graphic_eq_rounded
+                                : Icons.headphones_rounded,
+                            size: 24,
+                            color: active ? colors.onPrimary : colors.secondary,
+                          ),
                         ),
-                        Text(
-                          reciter.nameAr,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: colors.textSecondary),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                active
+                                    ? (playing
+                                          ? 'جارٍ تشغيل الورد'
+                                          : 'الورد متوقف مؤقتًا')
+                                    : 'الاستماع إلى الورد',
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(
+                                      color: titleColor,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                              ),
+                              Text(
+                                queueIndex != null && queueLength > 0
+                                    ? 'القارئ: ${reciter.nameAr} · ذكر ${queueIndex + 1} من $queueLength'
+                                    : 'القارئ: ${reciter.nameAr}',
+                                maxLines: largeText ? 3 : 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: subtitleColor),
+                              ),
+                            ],
+                          ),
                         ),
+                        if (initializing)
+                          const SizedBox.square(
+                            dimension: 48,
+                            child: Center(
+                              child: SizedBox.square(
+                                dimension: 24,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.5,
+                                ),
+                              ),
+                            ),
+                          )
+                        else if (active) ...[
+                          IconButton.filled(
+                            tooltip: playing ? 'إيقاف مؤقت' : 'متابعة',
+                            onPressed: playing ? audio!.pause : audio!.resume,
+                            style: IconButton.styleFrom(
+                              backgroundColor: colors.onPrimary,
+                              foregroundColor: colors.primary,
+                              minimumSize: const Size(48, 48),
+                            ),
+                            icon: Icon(
+                              playing
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'إيقاف',
+                            onPressed: audio!.stop,
+                            style: IconButton.styleFrom(
+                              foregroundColor: colors.onPrimary,
+                              minimumSize: const Size(48, 48),
+                            ),
+                            icon: const Icon(Icons.stop_rounded),
+                          ),
+                        ] else
+                          Container(
+                            constraints: const BoxConstraints(minHeight: 48),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.selected,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!largeText)
+                                  Text(
+                                    'اختيار القارئ',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelMedium
+                                        ?.copyWith(
+                                          color: colors.secondary,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                Icon(
+                                  Icons.expand_more_rounded,
+                                  size: 20,
+                                  color: colors.secondary,
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
-                  ),
-                  if (initializing)
-                    const SizedBox.square(
-                      dimension: 24,
-                      child: CircularProgressIndicator(strokeWidth: 2.5),
-                    )
-                  else if (playingThisCollection) ...[
-                    IconButton(
-                      tooltip: audio!.status == DhikrPlaybackStatus.playing
-                          ? 'إيقاف مؤقت'
-                          : 'متابعة',
-                      onPressed: audio!.status == DhikrPlaybackStatus.playing
-                          ? audio!.pause
-                          : audio!.resume,
-                      icon: Icon(
-                        audio!.status == DhikrPlaybackStatus.playing
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
+                    if (active) ...[
+                      const SizedBox(height: 10),
+                      ValueListenableBuilder<Duration>(
+                        valueListenable: audio!.mediaPositionListenable,
+                        builder: (context, position, _) {
+                          final duration = audio!.mediaDuration;
+                          final fraction = duration > Duration.zero
+                              ? (position.inMilliseconds /
+                                        duration.inMilliseconds)
+                                    .clamp(0.0, 1.0)
+                              : null;
+                          return ClipRRect(
+                            borderRadius: BorderRadius.circular(999),
+                            child: LinearProgressIndicator(
+                              value: fraction,
+                              minHeight: 5,
+                              backgroundColor: colors.onPrimary.withValues(
+                                alpha: .25,
+                              ),
+                              valueColor: AlwaysStoppedAnimation(
+                                colors.onPrimary,
+                              ),
+                            ),
+                          );
+                        },
                       ),
-                    ),
-                    IconButton(
-                      tooltip: 'إيقاف',
-                      onPressed: audio!.stop,
-                      icon: const Icon(Icons.stop_rounded),
-                    ),
-                  ] else
-                    const Icon(Icons.expand_more_rounded),
-                ],
+                    ],
+                  ],
+                ),
               ),
             ),
           ),

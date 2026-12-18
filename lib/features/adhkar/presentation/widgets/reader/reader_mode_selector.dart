@@ -19,19 +19,19 @@ class _ReaderModeButton extends StatelessWidget {
         label: 'طريقة القراءة الحالية: ${selected.label}',
         hint: 'اضغط للتبديل إلى ${next.label}',
         child: SizedBox.square(
-          dimension: 40,
+          dimension: 48,
           child: IconButton(
             onPressed: () => onSelected(next),
             padding: EdgeInsets.zero,
             style: IconButton.styleFrom(
               backgroundColor: Colors.transparent,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(13),
+                borderRadius: BorderRadius.circular(15),
               ),
             ),
             icon: RafiqiSvgIcon(
               _readerModeIcon(selected),
-              size: 19,
+              size: 22,
               color: colors.imageForeground,
             ),
           ),

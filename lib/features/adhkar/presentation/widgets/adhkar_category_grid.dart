@@ -35,12 +35,12 @@ class AdhkarCategoryGrid extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 12),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 10),
           child: Text(
             'جميع الأذكار',
             style: TextStyle(
               fontFamily: AppFonts.display,
-              fontSize: 24,
+              fontSize: 26,
               fontWeight: FontWeight.w700,
               color: colors.textPrimary,
             ),
@@ -50,14 +50,27 @@ class AdhkarCategoryGrid extends StatelessWidget {
           child: BackdropGroup(
             child: LayoutBuilder(
               builder: (context, constraints) {
-                final aspectRatio = constraints.maxWidth < 360 ? .92 : .98;
+                // Fixed, uniform card height: no tall empty middle, and
+                // every category (plus the create card) matches exactly.
+                final textScale = MediaQuery.textScalerOf(
+                  context,
+                ).scale(1).clamp(1.0, 2.0);
+                final baseExtent = constraints.maxWidth < 360 ? 232.0 : 206.0;
+                // Grow cards with system font so description + count badge
+                // are never clipped at 200% text.
+                final cardExtent = baseExtent + (textScale - 1) * 118;
+                final crossAxisCount = constraints.maxWidth >= 1000
+                    ? 4
+                    : constraints.maxWidth >= 700
+                    ? 3
+                    : 2;
                 return GridView.builder(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 110),
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
+                    crossAxisCount: crossAxisCount,
                     crossAxisSpacing: 12,
                     mainAxisSpacing: 12,
-                    childAspectRatio: aspectRatio,
+                    mainAxisExtent: cardExtent,
                   ),
                   itemCount: categories.length + 1,
                   itemBuilder: (context, index) {
@@ -259,7 +272,7 @@ class _AdhkarCategoryTile extends StatelessWidget {
       key: ValueKey('adhkar-category-${category.id}'),
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -268,18 +281,18 @@ class _AdhkarCategoryTile extends StatelessWidget {
                 // Icon tile with an optional subtle primary tint when the
                 // collection has real progress.
                 Container(
-                  width: 44,
-                  height: 44,
+                  width: 54,
+                  height: 54,
                   decoration: BoxDecoration(
                     color: colors.emerald.withValues(
                       alpha: hasProgress ? .16 : .1,
                     ),
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(17),
                   ),
                   child: RafiqiSvgIcon(
                     _categoryIcon(category.kind),
                     color: colors.secondary,
-                    size: 23,
+                    size: 30,
                   ),
                 ),
                 const Spacer(),
@@ -287,33 +300,43 @@ class _AdhkarCategoryTile extends StatelessWidget {
                   onPressed: onCustomize,
                   tooltip: 'تخصيص الورد',
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.tune_rounded, size: 19),
+                  icon: const Icon(Icons.tune_rounded, size: 21),
                 ),
               ],
             ),
-            const Spacer(),
-            Text(
-              category.title,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontFamily: AppFonts.display,
-                fontSize: 20,
-                height: 1.15,
-                fontWeight: FontWeight.w700,
+            const SizedBox(height: 14),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                category.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: AppFonts.display,
+                  fontSize: 22,
+                  height: 1.15,
+                  color: colors.textPrimary,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             const SizedBox(height: 4),
             Text(
               category.subtitle,
-              maxLines: 1,
+              maxLines:
+                  (MediaQuery.sizeOf(context).width < 360 ||
+                      MediaQuery.textScalerOf(context).scale(1) > 1.3)
+                  ? 3
+                  : 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
+              style: theme.textTheme.bodyMedium?.copyWith(
                 color: colors.secondaryText,
-                height: 1.35,
+                fontSize: 13.5,
+                height: 1.4,
               ),
             ),
-            const SizedBox(height: 10),
+            const Spacer(),
             // Bottom meta row: real progress bar (only when it exists),
             // then the real dhikr count.
             Row(
@@ -332,11 +355,21 @@ class _AdhkarCategoryTile extends StatelessWidget {
                   ),
                   const SizedBox(width: 8),
                 ],
-                Text(
-                  '${ArabicNumerals.integer(category.items.length)} ذكر',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colors.secondary,
-                    fontWeight: FontWeight.w700,
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.emerald.withValues(alpha: .12),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${ArabicNumerals.integer(category.items.length)} ذكر',
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: colors.secondary,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
               ],
@@ -374,14 +407,26 @@ class _CreateCustomCollectionCard extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              RafiqiSvgIcon(RafiqiIcons.customWird, color: colors.secondary),
-              const SizedBox(height: 12),
+              Container(
+                width: 54,
+                height: 54,
+                decoration: BoxDecoration(
+                  color: colors.emerald.withValues(alpha: .1),
+                  borderRadius: BorderRadius.circular(17),
+                ),
+                child: RafiqiSvgIcon(
+                  RafiqiIcons.customWird,
+                  color: colors.secondary,
+                  size: 30,
+                ),
+              ),
+              const SizedBox(height: 14),
               const Text(
                 'إنشاء ورد خاص',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: AppFonts.display,
-                  fontSize: 20,
+                  fontSize: 22,
                   fontWeight: FontWeight.w700,
                 ),
               ),

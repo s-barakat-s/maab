@@ -36,7 +36,7 @@ class _ReaderDeck extends StatelessWidget {
     const visibleDeckReserve = nextPeek + thirdPeek;
 
     // نخلي الكارت ياخد مساحة أكبر من الفراغ
-    const minCardHeight = 460.0;
+    const minCardHeight = 300.0;
     const maxCardHeight = 580.0;
 
     return LayoutBuilder(

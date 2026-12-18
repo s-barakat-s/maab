@@ -127,6 +127,7 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
     category: widget.category,
   );
   late final AnimationController _deckController;
+  DateTime? _lastCounterTapAt;
   final _preferences = AppPreferencesRepository.instance;
   late WirdReaderMode _mode = _preferences.value.readerMode;
   late bool _hapticEnabled = _preferences.value.adhkarVibrationEnabled;
@@ -190,7 +191,8 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
   void _onAudioChanged() {
     if (!mounted) return;
     final phase = WidgetsBinding.instance.schedulerPhase;
-    final isBuilding = phase == SchedulerPhase.persistentCallbacks ||
+    final isBuilding =
+        phase == SchedulerPhase.persistentCallbacks ||
         phase == SchedulerPhase.midFrameMicrotasks;
     if (isBuilding) {
       if (_audioUpdatePending) return;
@@ -285,6 +287,16 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
 
   Future<void> _decrement() async {
     if (_reader.isTransitioning || _reader.isComplete) return;
+    // Guard against an accidental double-tap counting twice; deliberate
+    // rapid counting (slower than this window) still registers every tap.
+    final now = DateTime.now();
+    if (_lastCounterTapAt != null &&
+        now.difference(_lastCounterTapAt!) <
+            const Duration(milliseconds: 120)) {
+      return;
+    }
+    _lastCounterTapAt = now;
+
     await _reader.resumeIfDayChanged();
     if (!mounted || _reader.isComplete) return;
     final currentItem = _reader.current;
@@ -320,6 +332,16 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
     Future<void> Function()? animateRemoval,
   }) async {
     if (_reader.isTransitioning || _reader.isItemCompleted(item.id)) return;
+    // Guard against an accidental double-tap counting twice; deliberate
+    // rapid counting (slower than this window) still registers every tap.
+    final now = DateTime.now();
+    if (_lastCounterTapAt != null &&
+        now.difference(_lastCounterTapAt!) <
+            const Duration(milliseconds: 120)) {
+      return;
+    }
+    _lastCounterTapAt = now;
+
     if (!item.isPrelude && _hapticEnabled) {
       HapticFeedback.selectionClick();
     }
@@ -528,7 +550,10 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
             ),
           ),
         ),
-        if (_mode == WirdReaderMode.focus && !_reader.isComplete) ...[
+        if (_mode == WirdReaderMode.focus &&
+            !_reader.isComplete &&
+            MediaQuery.sizeOf(context).height > 700 &&
+            MediaQuery.textScalerOf(context).scale(1) <= 1.3) ...[
           const SizedBox(height: 12),
           Text(
             'اضغط على البطاقة بعد كل تكرار',

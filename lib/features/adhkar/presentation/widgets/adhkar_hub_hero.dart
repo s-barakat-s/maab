@@ -141,7 +141,7 @@ class _AdhkarHubHeroState extends State<AdhkarHubHero>
     return InkWell(
       onTap: _category == null ? null : () => widget.onOpen(_category!),
       child: Container(
-        height: 220,
+        height: 198,
         width: double.infinity,
         decoration: BoxDecoration(
           borderRadius: const BorderRadius.vertical(
@@ -181,7 +181,7 @@ class _AdhkarHubHeroState extends State<AdhkarHubHero>
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 26, 20, 20),
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -213,7 +213,7 @@ class _AdhkarHubHeroState extends State<AdhkarHubHero>
                     style: TextStyle(
                       fontFamily: AppFonts.display,
                       color: foreground,
-                      fontSize: 34,
+                      fontSize: 32,
                       height: 1.15,
                       fontWeight: FontWeight.w700,
                     ),

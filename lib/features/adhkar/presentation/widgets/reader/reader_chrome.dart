@@ -120,7 +120,7 @@ class _MorphingReaderHeader extends StatelessWidget {
     final content = Material(
       color: Colors.transparent,
       child: Container(
-        height: topInset + 76,
+        height: topInset + 86,
         width: double.infinity,
         decoration: BoxDecoration(
           borderRadius: const BorderRadius.vertical(
@@ -140,69 +140,65 @@ class _MorphingReaderHeader extends StatelessWidget {
             ),
             Positioned.fill(
               child: ColoredBox(
-                color: colors.imageScrim.withValues(alpha: .26),
+                color: colors.imageScrim.withValues(alpha: .34),
               ),
             ),
             Padding(
-              padding: EdgeInsets.fromLTRB(8, topInset, 8, 0),
+              padding: EdgeInsets.fromLTRB(10, topInset + 4, 10, 6),
               child: Column(
                 children: [
                   Expanded(
-                    child: Stack(
-                      fit: StackFit.expand,
-                      alignment: Alignment.center,
+                    child: Row(
                       children: [
-                        Align(
-                          alignment: AlignmentDirectional.centerStart,
-                          child: _ImageHeaderAction(
-                            label: 'رجوع',
-                            onPressed: onBackPressed,
-                            active: true,
-                            icon: Icon(
-                              Icons.arrow_forward_rounded,
-                              color: colors.imageActionForeground,
-                              size: 21,
-                            ),
+                        _ImageHeaderAction(
+                          label: 'رجوع',
+                          onPressed: onBackPressed,
+                          active: true,
+                          icon: Icon(
+                            Icons.arrow_forward_rounded,
+                            color: colors.imageActionForeground,
+                            size: 24,
                           ),
                         ),
-                        Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 120),
-                          child: Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                category.title,
-                                maxLines: 1,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  fontFamily: AppFonts.display,
-                                  color: foreground,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              category.title,
+                              maxLines: 1,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontFamily: AppFonts.display,
+                                color: foreground,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                height: 1.1,
                               ),
                             ),
                           ),
                         ),
-                        Align(
-                          alignment: AlignmentDirectional.centerEnd,
-                          child: _ReaderHeaderControls(
-                            morph: morph,
-                            mode: mode,
-                            onModeSelected: onModeSelected,
-                            canUndo: canUndo,
-                            onUndo: onUndo,
-                            hapticEnabled: hapticEnabled,
-                            onToggleHaptic: onToggleHaptic,
-                          ),
+                        const SizedBox(width: 6),
+                        _ReaderHeaderControls(
+                          morph: morph,
+                          mode: mode,
+                          onModeSelected: onModeSelected,
+                          canUndo: canUndo,
+                          onUndo: onUndo,
+                          hapticEnabled: hapticEnabled,
+                          onToggleHaptic: onToggleHaptic,
                         ),
                       ],
                     ),
                   ),
-                  _ReaderHeaderProgress(
-                    mode: mode,
-                    progress: progress,
-                    readingProgress: readingProgress,
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: _ReaderHeaderProgress(
+                      mode: mode,
+                      progress: progress,
+                      readingProgress: readingProgress,
+                    ),
                   ),
                 ],
               ),
@@ -243,34 +239,48 @@ class _ReaderHeaderControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
-    final controls = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _ReaderModeButton(selected: mode, onSelected: onModeSelected),
-        _ImageHeaderAction(
-          label: 'تراجع خطوة',
-          onPressed: mode != WirdReaderMode.reading && canUndo ? onUndo : null,
-          icon: RafiqiSvgIcon(
-            RafiqiIcons.reset,
-            size: 19,
-            color: mode != WirdReaderMode.reading && canUndo
-                ? colors.imageForeground
-                : colors.imageForeground.withValues(alpha: .38),
-          ),
+    final controls = DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.imageScrim.withValues(alpha: .28),
+        borderRadius: BorderRadius.circular(17),
+        border: Border.all(
+          color: colors.imageForeground.withValues(alpha: .20),
         ),
-        _ImageHeaderAction(
-          label: hapticEnabled ? 'إيقاف الاهتزاز' : 'تشغيل الاهتزاز',
-          onPressed: onToggleHaptic,
-          active: hapticEnabled,
-          icon: RafiqiSvgIcon(
-            RafiqiIcons.vibration,
-            size: 19,
-            color: hapticEnabled
-                ? colors.imageActionForeground
-                : colors.imageForeground,
-          ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _ReaderModeButton(selected: mode, onSelected: onModeSelected),
+            _ImageHeaderAction(
+              label: 'تراجع خطوة',
+              onPressed: mode != WirdReaderMode.reading && canUndo
+                  ? onUndo
+                  : null,
+              icon: RafiqiSvgIcon(
+                RafiqiIcons.reset,
+                size: 22,
+                color: mode != WirdReaderMode.reading && canUndo
+                    ? colors.imageForeground
+                    : colors.imageForeground.withValues(alpha: .38),
+              ),
+            ),
+            _ImageHeaderAction(
+              label: hapticEnabled ? 'إيقاف الاهتزاز' : 'تشغيل الاهتزاز',
+              onPressed: onToggleHaptic,
+              active: hapticEnabled,
+              icon: RafiqiSvgIcon(
+                RafiqiIcons.vibration,
+                size: 22,
+                color: hapticEnabled
+                    ? colors.imageActionForeground
+                    : colors.imageForeground,
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
     final animation = morph;
     if (animation == null) return controls;
@@ -309,7 +319,7 @@ class _ImageHeaderAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.appColors;
     return SizedBox.square(
-      dimension: 40,
+      dimension: 48,
       child: IconButton(
         onPressed: onPressed,
         tooltip: label,
@@ -322,7 +332,7 @@ class _ImageHeaderAction extends StatelessWidget {
             alpha: .38,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(13),
+            borderRadius: BorderRadius.circular(15),
           ),
         ),
         icon: icon,
@@ -353,7 +363,7 @@ class _ReaderHeaderProgress extends StatelessWidget {
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
             value: value,
-            minHeight: 3,
+            minHeight: 4,
             backgroundColor: colors.imageForeground.withValues(alpha: .24),
             color: colors.progress,
           ),

@@ -228,7 +228,7 @@ class _ListDhikrCardState extends State<_ListDhikrCard>
         child: SlideTransition(
           position: _exitPosition,
           child: AppGlassSurface(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(20),
             level: AppGlassSurfaceLevel.reader,
             grouped: true,
             borderColor: widget.audio?.isCurrent(widget.item.id) ?? false
@@ -238,56 +238,21 @@ class _ListDhikrCardState extends State<_ListDhikrCard>
               onTap: widget.enabled ? _tap : null,
               splashFactory: NoSplash.splashFactory,
               overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-              borderRadius: BorderRadius.circular(18),
+              borderRadius: BorderRadius.circular(20),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: _RemainingPill(
-                        item: widget.item,
-                        remaining: widget.remaining,
-                      ),
-                    ),
-                    if (widget.item.instruction != null) ...[
-                      const SizedBox(height: 14),
-                      _PracticeInstruction(text: widget.item.instruction!),
-                    ],
-                    const SizedBox(height: 14),
-                    Text(
-                      widget.item.text,
-                      textAlign: TextAlign.start,
-                      style: TextStyle(
-                        fontFamily: AppFonts.reading,
-                        fontSize: _dhikrFontSize(widget.item),
-                        height: 1.8,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Divider(color: colors.divider.withValues(alpha: .65)),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    Row(
                       children: [
-                        if (source.isNotEmpty)
-                          Text(
-                            source,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: colors.textSecondary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                          ),
-                        if (virtue != null)
-                          Text(
-                            'الفضل: $virtue',
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: colors.textSecondary),
-                          ),
-                        const SizedBox(height: 4),
+                        _DhikrCounter(
+                          item: widget.item,
+                          remaining: widget.remaining,
+                          compact: true,
+                        ),
+                        const Spacer(),
                         _DhikrAudioAction(
                           active:
                               widget.audio?.isCurrent(widget.item.id) ?? false,
@@ -297,6 +262,50 @@ class _ListDhikrCardState extends State<_ListDhikrCard>
                         ),
                       ],
                     ),
+                    if (widget.item.instruction != null) ...[
+                      const SizedBox(height: 8),
+                      _PracticeInstruction(text: widget.item.instruction!),
+                    ],
+                    const SizedBox(height: 10),
+                    Text(
+                      widget.item.text,
+                      textAlign: TextAlign.start,
+                      style: TextStyle(
+                        fontFamily: AppFonts.reading,
+                        fontSize: _dhikrFontSize(widget.item),
+                        height: 1.85,
+                      ),
+                    ),
+                    if (source.isNotEmpty || virtue != null) ...[
+                      const SizedBox(height: 10),
+                      Divider(
+                        height: 1,
+                        color: colors.divider.withValues(alpha: .65),
+                      ),
+                      const SizedBox(height: 8),
+                      if (source.isNotEmpty)
+                        Text(
+                          source,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: colors.secondary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                      if (virtue != null) ...[
+                        if (source.isNotEmpty) const SizedBox(height: 3),
+                        Text(
+                          'الفضل: $virtue',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: colors.textSecondary,
+                                height: 1.5,
+                              ),
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),
@@ -307,28 +316,4 @@ class _ListDhikrCardState extends State<_ListDhikrCard>
     );
     return _DhikrDetailsTransition(item: widget.item, child: card);
   }
-}
-
-class _RemainingPill extends StatelessWidget {
-  const _RemainingPill({required this.item, required this.remaining});
-  final DhikrItem item;
-  final int remaining;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-    decoration: BoxDecoration(
-      color: context.appColors.counterSurface,
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Text(
-      item.isPrelude
-          ? 'مقدمة الورد'
-          : '${ArabicNumerals.integer(remaining)} ${remaining == 1 ? 'مرة متبقية' : 'مرات متبقية'}',
-      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-        color: context.appColors.textPrimary,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-  );
 }
