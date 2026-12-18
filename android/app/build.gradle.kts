@@ -114,6 +114,9 @@ val quranEncTafsirListArabic = quranEncTafsirRoot.resolve("source/translations_l
 val quranEncTafsirArtifact = quranEncTafsirRoot.resolve("quranenc_arabic_moyassar_tafsir.json")
 val quranEncTafsirManifest = quranEncTafsirRoot.resolve("quranenc_arabic_moyassar_manifest.json")
 val quranEncTafsirVerifier = repositoryRoot.resolve("tool/quran/quranenc/build_quranenc_muyassar.dart")
+val quranEncSerajRoot = quranResourcesRoot.resolve("quranenc_arabic_seraj")
+val quranEncSerajDatabase = quranEncSerajRoot.resolve("source/arabic_seraj.sqlite")
+val quranEncSerajManifest = quranEncSerajRoot.resolve("quranenc_arabic_seraj_manifest.json")
 val qpcReflowRoot = quranResourcesRoot.resolve("qpc_v4_reflow")
 val qpcReflowManifest = qpcReflowRoot.resolve("manifest.json")
 val qpcReflowArtifact = qpcReflowRoot.resolve("qpc_v4_reflow_glyphs.json")
@@ -312,6 +315,12 @@ val prepareQuranResearchAssets by tasks.registering(Sync::class) {
     }
     from(quranEncTafsirManifest) {
         into("flutter_assets/quran_research/quranenc_arabic_moyassar")
+    }
+    from(quranEncSerajDatabase) {
+        into("flutter_assets/quran_research/quranenc_arabic_seraj")
+    }
+    from(quranEncSerajManifest) {
+        into("flutter_assets/quran_research/quranenc_arabic_seraj")
     }
     from(singleFontComparisonRoot.resolve("uthmanic_hafs_v20.ttf")) {
         into("flutter_assets/quran_research/single_font_comparison/fonts")

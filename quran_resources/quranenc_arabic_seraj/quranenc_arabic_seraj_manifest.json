@@ -1,0 +1,19 @@
+{
+  "artifact": "arabic_seraj.sqlite",
+  "distributor": "QuranEnc.com",
+  "book": "السراج في بيان غريب القرآن",
+  "author": "د. محمد بن عبد العزيز الخضيري",
+  "translation_key": "arabic_seraj",
+  "source_version": "V1.0.0",
+  "source_last_modified": "2025-03-25T14:27:12Z",
+  "browse_url": "https://quranenc.com/ar/browse/arabic_seraj",
+  "api_docs_url": "https://quranenc.com/ar/home/api/",
+  "download_url": "https://quranenc.com/downloads/sqlite/arabic_seraj.sqlite",
+  "source_sha256": "6534073839d6c5989618f9799a0e1e8e0a0752ac6bffe6bdc097ed28d865ee6f",
+  "surah_count": 114,
+  "ayah_count": 6236,
+  "nonempty_ayah_count": 3648,
+  "entry_line_count": 6109,
+  "distribution_terms_url": "https://quranenc.com/ar/home/api/",
+  "research_only": true
+}

@@ -3,7 +3,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tasbeh/app/audio/application_media_controller.dart';
+import 'package:tasbeh/app/audio/application_media_player.dart';
 import 'package:tasbeh/app/audio/application_media_runtime.dart';
+import 'package:tasbeh/features/quran/audio/application/maryam_alafasy.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_audio_preflight.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_live_highlight.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_media_controller.dart';
@@ -51,7 +53,9 @@ final class QuranAudioRuntime extends ChangeNotifier
     QuranMediaController? controller,
     QuranPlaybackRequestResolver resolver =
         const QuranPlaybackRequestResolver(),
+    MaryamAlafasyStore? maryamStore,
   }) : _recordings = recordings,
+       maryamStore = maryamStore ?? MaryamAlafasyStore(),
        _mediaRuntime = mediaRuntime,
        _resolver = resolver,
        controller =
@@ -82,6 +86,9 @@ final class QuranAudioRuntime extends ChangeNotifier
   final ApplicationMediaRuntime _mediaRuntime;
   final QuranPlaybackRequestResolver _resolver;
   final QuranMediaController controller;
+
+  /// Task 14 prototype download store (Maryam, Alafasy, MP3Quran file).
+  final MaryamAlafasyStore maryamStore;
   final ValueNotifier<QuranLiveHighlight?> _liveHighlight = ValueNotifier(null);
   int _generation = 0;
   int _preflightSerial = 0;
@@ -137,6 +144,90 @@ final class QuranAudioRuntime extends ChangeNotifier
     _reciterPreferenceLoaded = true;
     final preferences = await SharedPreferences.getInstance();
     await preferences.setString(_reciterPreferenceKey, reciter.editionId);
+    notifyListeners();
+  }
+
+  Future<void> ensureReciterPreferenceLoaded() => _loadReciterPreference();
+
+  /// Whether [request] is served by the Maryam surah-file prototype
+  /// (Alafasy selected and the whole range inside Surah Maryam).
+  bool isMaryamPrototypeRequest(QuranPlaybackRequest request) =>
+      MaryamAlafasyPrototype.supportsReciter(_selectedReciter) &&
+      MaryamAlafasyPrototype.supportsRequest(request);
+
+  /// Plays the Maryam prototype: the verified downloaded file when
+  /// present (fully offline), otherwise the MP3Quran file streamed.
+  /// Download/stream consent is collected by the listening UI before
+  /// calling this; programmatic callers get the same behaviour.
+  Future<bool> playMaryamPrototype(
+    QuranRepository repository,
+    QuranPlaybackRequest request,
+  ) async {
+    await _loadReciterPreference();
+    if (!isMaryamPrototypeRequest(request)) return false;
+    final token = ++_generation;
+    final activation = _mediaRuntime.reserveActivation();
+    _authorization?.cancel();
+    _authorization = null;
+    errorAyah = null;
+    errorMessage = null;
+    try {
+      final sequence = await _resolver.resolve(repository, request);
+      if (sequence.items.any(
+        (item) =>
+            item.ayahKey.surahNumber != MaryamAlafasyPrototype.surahNumber,
+      )) {
+        return false;
+      }
+      _requestedAyah = sequence.items.first.ayahKey;
+      _lastCurrentAyah = _requestedAyah;
+      loadingAyah = _requestedAyah;
+      notifyListeners();
+      final localUri = await maryamStore.verifiedLocalFileUri();
+      if (token != _generation) return false;
+      final activated = await _mediaRuntime.activateIfCurrent(
+        controller,
+        activation,
+      );
+      if (!activated || token != _generation) {
+        if (token == _generation) {
+          loadingAyah = null;
+          notifyListeners();
+        }
+        return false;
+      }
+      _activeSequence = sequence;
+      final firstAyah = sequence.items.first.ayahKey.ayahNumber;
+      final lastAyah = sequence.items.last.ayahKey.ayahNumber;
+      await controller.startSurahFile(
+        sequence: sequence,
+        source: localUri != null
+            ? ApplicationMediaSource.file(localUri)
+            : ApplicationMediaSource.uri(MaryamAlafasyPrototype.fileUri),
+        startPosition: request.type == QuranPlaybackRequestType.fullSurah
+            ? Duration.zero
+            : MaryamAlafasyPrototype.timingForAyah(firstAyah).start,
+        scopeEnd: MaryamAlafasyPrototype.timingForAyah(lastAyah).end,
+      );
+      if (token != _generation) return false;
+      notifyListeners();
+      return true;
+    } on Object {
+      if (token != _generation) return false;
+      loadingAyah = null;
+      errorAyah = request.start;
+      errorMessage = 'تعذر تشغيل تلاوة سورة مريم. حاول مرة أخرى.';
+      notifyListeners();
+      return false;
+    }
+  }
+
+  /// Deletes the Maryam prototype download, stopping its playback first.
+  Future<void> deleteMaryamDownload() async {
+    if (controller.isSurahFileMode && controller.isActive) {
+      await stopPlayback();
+    }
+    await maryamStore.delete();
     notifyListeners();
   }
 
@@ -308,6 +399,10 @@ final class QuranAudioRuntime extends ChangeNotifier
     QuranRepository repository,
     QuranPlaybackRequest request,
   ) async {
+    await _loadReciterPreference();
+    if (isMaryamPrototypeRequest(request)) {
+      return playMaryamPrototype(repository, request);
+    }
     final preflight = await prepareRequest(repository, request);
     if (!preflight.isFullyCached) {
       errorAyah = request.start;
@@ -655,7 +750,7 @@ final class QuranAudioRuntime extends ChangeNotifier
   }
 
   QuranLiveHighlight? _highlightFromController() {
-    final ayah = controller.currentAyahKey;
+    final ayah = controller.liveHighlightAyahKey;
     if (!controller.isActive || ayah == null) return null;
     return QuranLiveHighlight(
       ayahKey: ayah,

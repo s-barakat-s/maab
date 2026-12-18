@@ -10,6 +10,7 @@ import 'package:tasbeh/features/quran/domain/mushaf/mushaf_models.dart';
 import 'package:tasbeh/features/quran/domain/personal/quran_personal_models.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
 import 'package:tasbeh/features/quran/presentation/quran_ribbon_theme.dart';
+import 'package:tasbeh/shared/widgets/app_glass_surface.dart';
 
 @immutable
 final class QuranSavedNavigationRequest {
@@ -244,33 +245,14 @@ class _QuranSavedItemsScreenState extends State<QuranSavedItemsScreen> {
     }
   }
 
-  Future<String?> _requestName(String? current) async {
-    final controller = TextEditingController(text: current);
-    final result = await showDialog<String?>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تسمية الحفظ'),
-        content: TextField(
-          controller: controller,
-          maxLength: 80,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: 'اسم اختياري'),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, controller.text.trim()),
-            child: const Text('حفظ'),
-          ),
-        ],
-      ),
-    );
-    controller.dispose();
-    return result;
-  }
+  Future<String?> _requestName(String? current) => showDialog<String?>(
+    context: context,
+    builder: (context) => _NameDialog(
+      title: 'تسمية الحفظ',
+      hintText: 'اسم اختياري',
+      initialText: current,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) => Directionality(
@@ -509,7 +491,15 @@ final class _SavedSectionHeader extends StatelessWidget {
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Icon(icon, color: context.appColors.primary),
+        Container(
+          width: 42,
+          height: 42,
+          decoration: BoxDecoration(
+            color: context.appColors.primaryContainer,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(icon, color: context.appColors.primary, size: 22),
+        ),
         const SizedBox(width: 10),
         Expanded(
           child: Column(
@@ -517,11 +507,22 @@ final class _SavedSectionHeader extends StatelessWidget {
             children: [
               Text(
                 title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                style: TextStyle(
+                  fontFamily: AppFonts.thmanyahSans,
+                  fontSize: 19,
+                  fontWeight: FontWeight.w700,
+                  color: context.appColors.textPrimary,
+                ),
               ),
-              Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: TextStyle(
+                  fontFamily: AppFonts.thmanyahSans,
+                  fontSize: 13,
+                  color: context.appColors.textSecondary,
+                ),
+              ),
             ],
           ),
         ),
@@ -556,6 +557,70 @@ final class _RibbonReferenceItem {
   final String surahName;
 }
 
+
+final class _SavedCard extends StatelessWidget {
+  const _SavedCard({required this.child, this.onTap, this.cardKey});
+  final Widget child;
+  final VoidCallback? onTap;
+  final Key? cardKey;
+  @override
+  Widget build(BuildContext context) => Padding(
+    key: cardKey,
+    padding: const EdgeInsets.only(bottom: 10),
+    child: AppGlassSurface(
+      borderRadius: BorderRadius.circular(20),
+      level: AppGlassSurfaceLevel.reader,
+      padding: EdgeInsets.zero,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+            child: child,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+final class _LocationChip extends StatelessWidget {
+  const _LocationChip(this.label);
+  final String label;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+    decoration: BoxDecoration(
+      color: context.appColors.primaryContainer,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontFamily: AppFonts.thmanyahSans,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: context.appColors.primary,
+      ),
+    ),
+  );
+}
+
+TextStyle _savedTitle(BuildContext c) => TextStyle(
+  fontFamily: AppFonts.thmanyahSans,
+  fontSize: 16,
+  fontWeight: FontWeight.w700,
+  color: c.appColors.textPrimary,
+);
+TextStyle _savedSub(BuildContext c) => TextStyle(
+  fontFamily: AppFonts.thmanyahSans,
+  fontSize: 13,
+  height: 1.45,
+  color: c.appColors.textSecondary,
+);
+
 final class _RibbonReferenceList extends StatelessWidget {
   const _RibbonReferenceList({
     required this.items,
@@ -564,7 +629,6 @@ final class _RibbonReferenceList extends StatelessWidget {
     required this.onManage,
     this.embedded = false,
   });
-
   final List<_RibbonReferenceItem> items;
   final Set<String> pendingDeleteIds;
   final ValueChanged<_RibbonReferenceItem> onOpen;
@@ -574,11 +638,14 @@ final class _RibbonReferenceList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => items.isEmpty
       ? const _EmptySaved(
-          message: 'لم تنشئ مرجعًا بعد. اسحب الشريط داخل المصحف لإنشاء مرجع.',
+          icon: Icons.bookmark_add_outlined,
+          title: 'لا مرجعيات بعد',
+          message:
+              'المرجع شريط قراءة ملوّن يتحرك معك داخل المصحف. اسحب الشريط داخل المصحف لإنشاء أول مرجع، ثم سمّه ولوّنه من هنا.',
         )
       : ListView.builder(
           key: const ValueKey('quran-ribbon-reference-list'),
-          padding: const EdgeInsets.all(16),
+          padding: embedded ? EdgeInsets.zero : const EdgeInsets.all(16),
           itemCount: items.length,
           shrinkWrap: embedded,
           physics: embedded ? const NeverScrollableScrollPhysics() : null,
@@ -586,52 +653,83 @@ final class _RibbonReferenceList extends StatelessWidget {
             final item = items[index];
             final reference = item.reference;
             final deletePending = pendingDeleteIds.contains(reference.id);
-            final location = reference.ayahKey == null
-                ? '${item.surahName} · الصفحة ${ArabicNumerals.integer(reference.pageNumber)}'
-                : '${item.surahName} · الآية ${ArabicNumerals.integer(reference.ayahKey!.ayahNumber)} · الصفحة ${ArabicNumerals.integer(reference.pageNumber)}';
-            return Card(
-              child: ListTile(
-                key: ValueKey('quran-ribbon-reference-${reference.id}'),
-                leading: _RibbonSwatch(
-                  color: quranRibbonColor(reference.colorId),
-                ),
-                title: Text(reference.name),
-                subtitle: Text(location),
-                trailing: deletePending
-                    ? const SizedBox.square(
-                        dimension: 24,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : PopupMenuButton<String>(
-                        tooltip: 'إدارة المرجع',
-                        onSelected: (action) => onManage(item, action),
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: 'rename',
-                            child: Text('إعادة التسمية'),
-                          ),
-                          for (final choice in quranRibbonColors)
-                            PopupMenuItem(
-                              value: 'color:${choice.id}',
-                              child: Row(
-                                children: [
-                                  _RibbonSwatch(
-                                    color: choice.color,
-                                    compact: true,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(choice.label),
-                                ],
+            return _SavedCard(
+              cardKey: ValueKey('quran-ribbon-reference-${reference.id}'),
+              onTap: deletePending ? null : () => onOpen(item),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _RibbonSwatch(color: quranRibbonColor(reference.colorId)),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          reference.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: _savedTitle(context),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            _LocationChip(item.surahName),
+                            if (reference.ayahKey != null)
+                              _LocationChip(
+                                'الآية ${ArabicNumerals.integer(reference.ayahKey!.ayahNumber)}',
                               ),
+                            _LocationChip(
+                              'الصفحة ${ArabicNumerals.integer(reference.pageNumber)}',
                             ),
-                          const PopupMenuDivider(),
-                          const PopupMenuItem(
-                            value: 'delete',
-                            child: Text('حذف المرجع'),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'اضغط للانتقال إلى موضع الشريط',
+                          style: _savedSub(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (deletePending)
+                    const SizedBox.square(
+                      dimension: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  else
+                    PopupMenuButton<String>(
+                      tooltip: 'إدارة المرجع',
+                      onSelected: (action) => onManage(item, action),
+                      itemBuilder: (_) => [
+                        const PopupMenuItem(
+                          value: 'rename',
+                          child: Text('إعادة التسمية'),
+                        ),
+                        for (final choice in quranRibbonColors)
+                          PopupMenuItem(
+                            value: 'color:${choice.id}',
+                            child: Row(
+                              children: [
+                                _RibbonSwatch(
+                                  color: choice.color,
+                                  compact: true,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(choice.label),
+                              ],
+                            ),
                           ),
-                        ],
-                      ),
-                onTap: deletePending ? null : () => onOpen(item),
+                        const PopupMenuDivider(),
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: Text('حذف المرجع'),
+                        ),
+                      ],
+                    ),
+                ],
               ),
             );
           },
@@ -642,17 +740,18 @@ final class _RibbonSwatch extends StatelessWidget {
   const _RibbonSwatch({required this.color, this.compact = false});
   final Color color;
   final bool compact;
-
   @override
   Widget build(BuildContext context) => Semantics(
     label: 'لون المرجع',
     child: Container(
-      width: compact ? 18 : 30,
-      height: compact ? 24 : 40,
+      width: compact ? 18 : 34,
+      height: compact ? 24 : 52,
       decoration: BoxDecoration(
         color: color,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
-        boxShadow: const [BoxShadow(blurRadius: 2, color: Color(0x33000000))],
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(6),
+          bottom: Radius.circular(3),
+        ),
       ),
       child: Align(
         alignment: Alignment.bottomCenter,
@@ -688,38 +787,54 @@ final class _SavedAyahList extends StatelessWidget {
   final ValueChanged<QuranRangeBookmark> onRenameRange;
   final bool embedded;
 
+  PopupMenuButton<String> _menu(VoidCallback rename, VoidCallback remove) =>
+      PopupMenuButton<String>(
+        tooltip: 'إدارة المحفوظ',
+        onSelected: (a) => a == 'rename' ? rename() : remove(),
+        itemBuilder: (_) => const [
+          PopupMenuItem(value: 'rename', child: Text('إعادة تسمية')),
+          PopupMenuItem(value: 'remove', child: Text('إزالة')),
+        ],
+      );
+
   @override
   Widget build(BuildContext context) => keys.isEmpty && ranges.isEmpty
-      ? const _EmptySaved(message: 'لم تحفظ أي آية بعد.')
+      ? const _EmptySaved(
+          icon: Icons.format_quote_rounded,
+          title: 'لا آيات محفوظة بعد',
+          message: 'احفظ آية أو نطاقًا من داخل المصحف وسيظهر هنا للوصول السريع.',
+        )
       : ListView.builder(
-          padding: const EdgeInsets.all(16),
+          padding: embedded ? EdgeInsets.zero : const EdgeInsets.all(16),
           itemCount: keys.length + ranges.length,
           shrinkWrap: embedded,
           physics: embedded ? const NeverScrollableScrollPhysics() : null,
           itemBuilder: (context, index) {
             if (index >= keys.length) {
               final range = ranges[index - keys.length];
-              return Card(
-                child: ListTile(
-                  leading: const Icon(Icons.format_quote_rounded),
-                  title: Text(
-                    range.title ??
-                        '${range.start.serialize()} – ${range.end.serialize()}',
-                  ),
-                  subtitle: const Text('نطاق آيات محفوظ'),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (action) => action == 'rename'
-                        ? onRenameRange(range)
-                        : onRemoveRange(range.id),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'rename',
-                        child: Text('إعادة تسمية'),
+              return _SavedCard(
+                onTap: () => onOpen(range.start),
+                child: Row(
+                  children: [
+                    Icon(Icons.format_quote_rounded,
+                        color: context.appColors.primary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            range.title ??
+                                '${range.start.serialize()} – ${range.end.serialize()}',
+                            style: _savedTitle(context),
+                          ),
+                          Text('نطاق آيات محفوظ', style: _savedSub(context)),
+                        ],
                       ),
-                      PopupMenuItem(value: 'remove', child: Text('إزالة')),
-                    ],
-                  ),
-                  onTap: () => onOpen(range.start),
+                    ),
+                    _menu(() => onRenameRange(range),
+                        () => onRemoveRange(range.id)),
+                  ],
                 ),
               );
             }
@@ -727,29 +842,32 @@ final class _SavedAyahList extends StatelessWidget {
             final key = bookmark.ayahKey;
             return FutureBuilder<(QuranSurah?, QuranAyah?)>(
               future: _loadAyah(repository, key),
-              builder: (context, snapshot) => Card(
-                child: ListTile(
-                  title: Text(
-                    bookmark.title ??
-                        '${snapshot.data?.$1?.nameArabic ?? 'سورة'} · الآية ${ArabicNumerals.integer(key.ayahNumber)}',
-                  ),
-                  subtitle: Text(
-                    snapshot.data?.$2?.textUthmani ?? key.serialize(),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  trailing: PopupMenuButton<String>(
-                    onSelected: (action) =>
-                        action == 'rename' ? onRename(bookmark) : onRemove(key),
-                    itemBuilder: (_) => const [
-                      PopupMenuItem(
-                        value: 'rename',
-                        child: Text('إعادة تسمية'),
+              builder: (context, snapshot) => _SavedCard(
+                onTap: () => onOpen(key),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            bookmark.title ??
+                                '${snapshot.data?.$1?.nameArabic ?? 'سورة'} · الآية ${ArabicNumerals.integer(key.ayahNumber)}',
+                            style: _savedTitle(context),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            snapshot.data?.$2?.textUthmani ?? key.serialize(),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: _savedSub(context),
+                          ),
+                        ],
                       ),
-                      PopupMenuItem(value: 'remove', child: Text('إزالة')),
-                    ],
-                  ),
-                  onTap: () => onOpen(key),
+                    ),
+                    _menu(() => onRename(bookmark), () => onRemove(key)),
+                  ],
                 ),
               ),
             );
@@ -778,31 +896,54 @@ final class _SavedPageList extends StatelessWidget {
   final bool embedded;
   @override
   Widget build(BuildContext context) => pages.isEmpty
-      ? const _EmptySaved(message: 'لم تحفظ أي صفحة بعد.')
+      ? const _EmptySaved(
+          icon: Icons.menu_book_outlined,
+          title: 'لا صفحات محفوظة بعد',
+          message: 'احفظ صفحة من داخل المصحف وستظهر هنا.',
+        )
       : ListView.builder(
-          padding: const EdgeInsets.all(16),
+          padding: embedded ? EdgeInsets.zero : const EdgeInsets.all(16),
           itemCount: pages.length,
           shrinkWrap: embedded,
           physics: embedded ? const NeverScrollableScrollPhysics() : null,
           itemBuilder: (context, index) {
             final page = pages[index];
-            return Card(
-              child: ListTile(
-                leading: const Icon(Icons.menu_book_outlined),
-                title: Text(
-                  page.title ??
-                      'صفحة ${ArabicNumerals.integer(page.pageNumber)}',
-                ),
-                trailing: PopupMenuButton<String>(
-                  onSelected: (action) => action == 'rename'
-                      ? onRename(page)
-                      : onRemove(page.pageNumber),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'rename', child: Text('إعادة تسمية')),
-                    PopupMenuItem(value: 'remove', child: Text('إزالة')),
-                  ],
-                ),
-                onTap: () => onOpen(page.pageNumber),
+            return _SavedCard(
+              onTap: () => onOpen(page.pageNumber),
+              child: Row(
+                children: [
+                  Icon(Icons.menu_book_outlined,
+                      color: context.appColors.primary),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          page.title ??
+                              'صفحة ${ArabicNumerals.integer(page.pageNumber)}',
+                          style: _savedTitle(context),
+                        ),
+                        if (page.title != null)
+                          Text(
+                            'الصفحة ${ArabicNumerals.integer(page.pageNumber)}',
+                            style: _savedSub(context),
+                          ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<String>(
+                    tooltip: 'إدارة الصفحة المحفوظة',
+                    onSelected: (a) => a == 'rename'
+                        ? onRename(page)
+                        : onRemove(page.pageNumber),
+                    itemBuilder: (_) => const [
+                      PopupMenuItem(
+                          value: 'rename', child: Text('إعادة تسمية')),
+                      PopupMenuItem(value: 'remove', child: Text('إزالة')),
+                    ],
+                  ),
+                ],
               ),
             );
           },
@@ -823,6 +964,10 @@ final class _AnnotationList extends StatelessWidget {
   @override
   Widget build(BuildContext context) => annotations.isEmpty
       ? _EmptySaved(
+          icon: showNotes
+              ? Icons.edit_note_rounded
+              : Icons.format_color_fill_rounded,
+          title: showNotes ? 'لا ملاحظات بعد' : 'لا آيات مميزة بعد',
           message: showNotes
               ? 'لا توجد ملاحظات محفوظة.'
               : 'لا توجد آيات مميزة.',
@@ -835,20 +980,33 @@ final class _AnnotationList extends StatelessWidget {
             final key = annotation.ayahStart ?? annotation.wordStart!.ayahKey;
             return FutureBuilder(
               future: repository.getSurah(key.surahNumber),
-              builder: (context, snapshot) => Card(
-                child: ListTile(
-                  leading: Icon(
-                    showNotes
-                        ? Icons.edit_note_rounded
-                        : Icons.format_color_fill_rounded,
-                    color: context.appColors.primary,
-                  ),
-                  title: Text(
-                    '${snapshot.data?.nameArabic ?? 'سورة'} · الآية ${ArabicNumerals.integer(key.ayahNumber)}',
-                  ),
-                  subtitle: showNotes ? Text(annotation.comment ?? '') : null,
-                  trailing: const Icon(Icons.chevron_left_rounded),
-                  onTap: () => onOpen(key),
+              builder: (context, snapshot) => _SavedCard(
+                onTap: () => onOpen(key),
+                child: Row(
+                  children: [
+                    Icon(
+                      showNotes
+                          ? Icons.edit_note_rounded
+                          : Icons.format_color_fill_rounded,
+                      color: context.appColors.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${snapshot.data?.nameArabic ?? 'سورة'} · الآية ${ArabicNumerals.integer(key.ayahNumber)}',
+                            style: _savedTitle(context),
+                          ),
+                          if (showNotes)
+                            Text(annotation.comment ?? '',
+                                style: _savedSub(context)),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.chevron_left_rounded),
+                  ],
                 ),
               ),
             );
@@ -857,24 +1015,109 @@ final class _AnnotationList extends StatelessWidget {
 }
 
 final class _EmptySaved extends StatelessWidget {
-  const _EmptySaved({required this.message});
+  const _EmptySaved({
+    required this.message,
+    this.title,
+    this.icon = Icons.bookmarks_outlined,
+  });
   final String message;
+  final String? title;
+  final IconData icon;
   @override
-  Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(32),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 10),
+    child: AppGlassSurface(
+      borderRadius: BorderRadius.circular(22),
+      level: AppGlassSurfaceLevel.reader,
+      padding: const EdgeInsets.fromLTRB(22, 26, 22, 26),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.bookmarks_outlined,
-            size: 48,
-            color: context.appColors.primary,
+          Container(
+            width: 62,
+            height: 62,
+            decoration: BoxDecoration(
+              color: context.appColors.primaryContainer,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, size: 30, color: context.appColors.primary),
           ),
-          const SizedBox(height: 12),
-          Text(message, textAlign: TextAlign.center),
+          const SizedBox(height: 14),
+          if (title != null) ...[
+            Text(
+              title!,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontFamily: AppFonts.thmanyahSans,
+                fontSize: 17,
+                fontWeight: FontWeight.w700,
+                color: context.appColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontFamily: AppFonts.thmanyahSans,
+              fontSize: 13.5,
+              height: 1.6,
+              color: context.appColors.textSecondary,
+            ),
+          ),
         ],
       ),
     ),
+  );
+}
+
+/// Owns its [TextEditingController] so it is disposed with the dialog
+/// route (after the exit animation), not when the dialog future resolves.
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({
+    required this.title,
+    required this.hintText,
+    this.initialText,
+  });
+
+  final String title;
+  final String hintText;
+  final String? initialText;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialText,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(widget.title),
+    content: TextField(
+      controller: _controller,
+      maxLength: 80,
+      autofocus: true,
+      decoration: InputDecoration(hintText: widget.hintText),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('إلغاء'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, _controller.text.trim()),
+        child: const Text('حفظ'),
+      ),
+    ],
   );
 }

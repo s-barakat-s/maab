@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
+import 'package:tasbeh/features/quran/application/tafsir/quran_tafsir_packs_controller.dart';
 import 'package:tasbeh/features/quran/application/tafsir/quran_tafsir_provider.dart';
+import 'package:tasbeh/features/quran/domain/tafsir/quran_tafsir_pack.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
@@ -31,6 +33,9 @@ final class _TafsirDetailsScreenState extends State<TafsirDetailsScreen> {
   _TafsirPageContent? _content;
   var _loading = true;
   var _requestGeneration = 0;
+
+  // Shared across visits so an installed pack is parsed once.
+  static final QuranTafsirPacksController _packs = QuranTafsirPacksController();
 
   @override
   void initState() {
@@ -62,6 +67,7 @@ final class _TafsirDetailsScreenState extends State<TafsirDetailsScreen> {
       final surahs = {for (final surah in values) surah.number: surah};
       if (!mounted) return;
       _surahs = Map.unmodifiable(surahs);
+      await _packs.initialize();
       await _loadAyah(_currentAyah, resetScroll: false);
     } on Object catch (_) {
       if (!mounted) return;
@@ -79,10 +85,11 @@ final class _TafsirDetailsScreenState extends State<TafsirDetailsScreen> {
       _content = null;
     });
     try {
+      final provider = _packs.providerFor(widget.tafsirProvider);
       final results = await Future.wait<Object?>([
         widget.repository.getAyah(key),
-        widget.tafsirProvider.getEntries([key]),
-        widget.tafsirProvider.getSourceInfo(),
+        provider.getEntries([key]),
+        provider.getSourceInfo(),
         _fontLoad,
       ]);
       final coreAyah = results[0] as QuranAyah?;
@@ -158,7 +165,12 @@ final class _TafsirDetailsScreenState extends State<TafsirDetailsScreen> {
               child: CustomScrollView(
                 controller: _scrollController,
                 slivers: [
-                  SliverToBoxAdapter(child: _TafsirHeader(onBack: _close)),
+                  SliverToBoxAdapter(
+                    child: _TafsirHeader(
+                      onBack: _close,
+                      title: _packs.selectedName,
+                    ),
+                  ),
                   SliverPadding(
                     padding: const EdgeInsets.fromLTRB(26, 22, 26, 24),
                     sliver: SliverList.list(
@@ -166,7 +178,11 @@ final class _TafsirDetailsScreenState extends State<TafsirDetailsScreen> {
                         if (_loading)
                           const _TafsirLoading()
                         else if (_content case final content?)
-                          _TafsirContent(content: content)
+                          _TafsirContent(
+                            content: content,
+                            packs: _packs,
+                            onSelectionChanged: () => _loadAyah(_currentAyah),
+                          )
                         else
                           _TafsirError(
                             onRetry: _surahs.isEmpty
@@ -199,9 +215,10 @@ final class _TafsirDetailsScreenState extends State<TafsirDetailsScreen> {
 }
 
 final class _TafsirHeader extends StatelessWidget {
-  const _TafsirHeader({required this.onBack});
+  const _TafsirHeader({required this.onBack, required this.title});
 
   final VoidCallback onBack;
+  final String title;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -213,11 +230,11 @@ final class _TafsirHeader extends StatelessWidget {
           tooltip: 'رجوع',
           icon: const Icon(Icons.arrow_forward_rounded),
         ),
-        const Expanded(
+        Expanded(
           child: Text(
-            'التفسير الميسر',
+            title,
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontFamily: AppFonts.thmanyahSans,
               fontSize: 26,
               fontWeight: FontWeight.w700,
@@ -231,9 +248,15 @@ final class _TafsirHeader extends StatelessWidget {
 }
 
 final class _TafsirContent extends StatelessWidget {
-  const _TafsirContent({required this.content});
+  const _TafsirContent({
+    required this.content,
+    required this.packs,
+    required this.onSelectionChanged,
+  });
 
   final _TafsirPageContent content;
+  final QuranTafsirPacksController packs;
+  final VoidCallback onSelectionChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -277,7 +300,7 @@ final class _TafsirContent extends StatelessWidget {
                 const SizedBox(height: 14),
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: AppPalette.rafiqiLightCardSurface,
+                    color: colors.surfaceSoft,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   child: Padding(
@@ -296,17 +319,60 @@ final class _TafsirContent extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 28),
-        _TafsirSelector(onTap: () => _showTafsirSelector(context)),
+        _TafsirSelector(
+          name: packs.selectedName,
+          onTap: () => _showTafsirSelector(
+            context,
+            packs: packs,
+            onSelectionChanged: onSelectionChanged,
+          ),
+        ),
         const SizedBox(height: 20),
-        SelectableText(
-          content.tafsir.translation,
-          textAlign: TextAlign.start,
-          textDirection: TextDirection.rtl,
-          style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-            fontFamily: AppFonts.reading,
-            fontSize: 20,
-            height: 1.9,
-            color: colors.textPrimary,
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceElevated,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: colors.outline.withValues(alpha: .45)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.auto_stories_rounded,
+                      size: 20,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'التفسير',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontFamily: AppFonts.thmanyahSans,
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Divider(color: colors.divider.withValues(alpha: .55)),
+                const SizedBox(height: 12),
+                SelectableText(
+                  content.tafsir.translation,
+                  textAlign: TextAlign.start,
+                  textDirection: TextDirection.rtl,
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    fontFamily: AppFonts.reading,
+                    fontSize: 20,
+                    height: 1.9,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
         if (content.tafsir.footnotes case final footnotes?
@@ -334,8 +400,9 @@ final class _TafsirContent extends StatelessWidget {
 }
 
 final class _TafsirSelector extends StatelessWidget {
-  const _TafsirSelector({required this.onTap});
+  const _TafsirSelector({required this.name, required this.onTap});
 
+  final String name;
   final VoidCallback onTap;
 
   @override
@@ -343,7 +410,7 @@ final class _TafsirSelector extends StatelessWidget {
     final colors = context.appColors;
     return Semantics(
       button: true,
-      label: 'اختيار التفسير، التفسير الميسر محدد',
+      label: 'اختيار التفسير، $name محدد',
       child: Material(
         color: colors.surfaceSoft,
         borderRadius: BorderRadius.circular(16),
@@ -359,9 +426,11 @@ final class _TafsirSelector extends StatelessWidget {
             ),
             child: Row(
               children: [
+                Icon(Icons.menu_book_rounded, color: colors.primary),
+                const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'التفسير الميسر',
+                    name,
                     style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontFamily: AppFonts.thmanyahSans,
                       color: colors.primary,
@@ -390,15 +459,14 @@ final class _TafsirAttribution extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
-    final distributor =
-        sourceInfo == null || sourceInfo!.distributor.startsWith('QuranEnc')
-        ? 'QuranEnc'
-        : sourceInfo!.distributor;
+    final isPack = sourceInfo?.browseUrl.contains('quranpedia') ?? false;
+    final text = isPack
+        ? 'المصدر: ${sourceInfo!.originalPublisher} - عبر ${sourceInfo!.distributor} - إصدار ${sourceInfo!.sourceVersion}'
+        : 'المصدر: التفسير الميسر - مجمع الملك فهد لطباعة المصحف الشريف - عبر QuranEnc';
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Text(
-        'المصدر: التفسير الميسر - '
-        'مجمع الملك فهد لطباعة المصحف الشريف - عبر $distributor',
+        text,
         maxLines: 1,
         textAlign: TextAlign.center,
         textDirection: TextDirection.rtl,
@@ -413,40 +481,197 @@ final class _TafsirAttribution extends StatelessWidget {
   }
 }
 
-Future<void> _showTafsirSelector(BuildContext context) =>
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                selected: true,
-                leading: const Icon(Icons.check_rounded),
-                title: const Text(
-                  'التفسير الميسر',
-                  style: TextStyle(
-                    fontFamily: AppFonts.thmanyahSans,
-                    fontWeight: FontWeight.w700,
-                  ),
+Future<void> _showTafsirSelector(
+  BuildContext context, {
+  required QuranTafsirPacksController packs,
+  required VoidCallback onSelectionChanged,
+}) => showModalBottomSheet<void>(
+  context: context,
+  showDragHandle: true,
+  isScrollControlled: true,
+  builder: (context) => SafeArea(
+    top: false,
+    child: AnimatedBuilder(
+      animation: packs,
+      builder: (context, _) => Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Text(
+                'اختيار التفسير',
+                style: TextStyle(
+                  fontFamily: AppFonts.thmanyahSans,
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
                 ),
-                subtitle: const Text('التفسير المتاح حاليًا'),
-                onTap: () => Navigator.of(context).pop(),
               ),
-              const ListTile(
-                enabled: false,
-                leading: Icon(Icons.auto_stories_outlined),
-                title: Text('تفاسير أخرى قريبًا'),
+            ),
+            ListTile(
+              selected: packs.selectedId == muyassarTafsirId,
+              leading: Icon(
+                packs.selectedId == muyassarTafsirId
+                    ? Icons.check_rounded
+                    : Icons.menu_book_outlined,
               ),
-            ],
-          ),
+              title: const Text(
+                'التفسير الميسر',
+                style: TextStyle(
+                  fontFamily: AppFonts.thmanyahSans,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              subtitle: const Text('مضمّن في التطبيق · يعمل دون إنترنت'),
+              onTap: () async {
+                await packs.select(muyassarTafsirId);
+                onSelectionChanged();
+                if (context.mounted) Navigator.of(context).pop();
+              },
+            ),
+            for (final spec in packs.catalog)
+              _TafsirPackTile(
+                spec: spec,
+                packs: packs,
+                onSelectionChanged: onSelectionChanged,
+              ),
+          ],
         ),
       ),
+    ),
+  ),
+);
+
+final class _TafsirPackTile extends StatelessWidget {
+  const _TafsirPackTile({
+    required this.spec,
+    required this.packs,
+    required this.onSelectionChanged,
+  });
+
+  final QuranTafsirPackSpec spec;
+  final QuranTafsirPacksController packs;
+  final VoidCallback onSelectionChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = packs.statusOf(spec);
+    final selected = packs.selectedId == spec.resourceId;
+    final sizeMb = spec.sizeBytes == null
+        ? null
+        : (spec.sizeBytes! / (1024 * 1024)).toStringAsFixed(1);
+    final String subtitle;
+    if (!spec.approved) {
+      subtitle = spec.blockerReason ?? 'غير متاح حاليًا';
+    } else if (status == TafsirPackStatus.downloading) {
+      final progress = packs.progressOf(spec);
+      subtitle = progress == null
+          ? 'جارٍ التنزيل…'
+          : 'جارٍ التنزيل… ${(progress * 100).round()}٪';
+    } else if (status == TafsirPackStatus.failed) {
+      subtitle = 'تعذر التنزيل أو التحقق؛ تحقق من الاتصال وحاول مجددًا';
+    } else if (packs.isInstalled(spec)) {
+      subtitle = 'منزّل · يعمل دون إنترنت · ${spec.ayahCoverage}';
+    } else {
+      subtitle =
+          'حزمة إضافية${sizeMb == null ? '' : ' · $sizeMb MB'} · ${spec.ayahCoverage}';
+    }
+    return ListTile(
+      selected: selected,
+      leading: Icon(
+        selected
+            ? Icons.check_rounded
+            : packs.isInstalled(spec)
+            ? Icons.menu_book_outlined
+            : Icons.download_outlined,
+      ),
+      title: Text(
+        spec.name,
+        style: const TextStyle(
+          fontFamily: AppFonts.thmanyahSans,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(subtitle),
+          Text(
+            '${spec.author}\nالمصدر: ${spec.source} · إصدار ${spec.version}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (status == TafsirPackStatus.downloading) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: packs.progressOf(spec)),
+          ],
+        ],
+      ),
+      isThreeLine: true,
+      trailing: !spec.approved
+          ? const Icon(Icons.lock_outline_rounded)
+          : packs.isInstalled(spec)
+          ? IconButton(
+              tooltip: 'حذف الحزمة',
+              icon: const Icon(Icons.delete_outline_rounded),
+              onPressed: () => _confirmDelete(context),
+            )
+          : status == TafsirPackStatus.downloading
+          ? const SizedBox(
+              width: 24,
+              height: 24,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : IconButton(
+              tooltip: 'تنزيل الحزمة',
+              icon: const Icon(Icons.download_rounded),
+              onPressed: () async {
+                final ok = await packs.install(spec);
+                if (ok) {
+                  await packs.select(spec.resourceId);
+                  onSelectionChanged();
+                  if (context.mounted) Navigator.of(context).pop();
+                }
+              },
+            ),
+      onTap: packs.isInstalled(spec)
+          ? () async {
+              await packs.select(spec.resourceId);
+              onSelectionChanged();
+              if (context.mounted) Navigator.of(context).pop();
+            }
+          : null,
     );
+  }
+
+  Future<void> _confirmDelete(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('حذف ${spec.name}؟'),
+        content: const Text(
+          'ستُحذف الحزمة المنزّلة من الجهاز، وسيبقى التفسير الميسر متاحًا. '
+          'يمكنك تنزيلها مجددًا في أي وقت.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) {
+      await packs.remove(spec);
+      onSelectionChanged();
+    }
+  }
+}
 
 final class _TafsirBottomActions extends StatelessWidget {
   const _TafsirBottomActions({

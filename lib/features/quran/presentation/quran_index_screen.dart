@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/mushaf/qpc_v4_tajweed_pack_source.dart';
@@ -421,6 +422,22 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+        statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+        systemNavigationBarColor: Colors.transparent,
+        systemNavigationBarIconBrightness: dark
+            ? Brightness.light
+            : Brightness.dark,
+      ),
+      child: _buildIndex(context),
+    );
+  }
+
+  Widget _buildIndex(BuildContext context) {
     if (!widget.hasCanonicalIndex) {
       if (widget.hasPaperMushaf) {
         return _PaperOnlyQuranView(
@@ -464,10 +481,22 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
             backgroundColor: Colors.transparent,
             appBar: AppBar(
               backgroundColor: Colors.transparent,
+              systemOverlayStyle: SystemUiOverlayStyle(
+                statusBarColor: Colors.transparent,
+                statusBarIconBrightness:
+                    Theme.of(context).brightness == Brightness.dark
+                    ? Brightness.light
+                    : Brightness.dark,
+                statusBarBrightness:
+                    Theme.of(context).brightness == Brightness.dark
+                    ? Brightness.dark
+                    : Brightness.light,
+              ),
               title: const Text(
                 'القرآن الكريم',
                 style: TextStyle(
                   fontFamily: AppFonts.display,
+                  fontSize: 28,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -475,19 +504,28 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
                 IconButton(
                   tooltip: 'انتقال إلى صفحة أو آية',
                   onPressed: _openJump,
-                  icon: const Icon(Icons.my_location_rounded),
+                  icon: Icon(
+                    Icons.my_location_rounded,
+                    color: context.appColors.primary,
+                  ),
                 ),
                 if (widget.searchRepository != null)
                   IconButton(
                     tooltip: 'البحث في القرآن',
                     onPressed: _openSearch,
-                    icon: const Icon(Icons.search_rounded),
+                    icon: Icon(
+                      Icons.search_rounded,
+                      color: context.appColors.primary,
+                    ),
                   ),
                 if (widget.audioRuntime != null)
                   IconButton(
                     tooltip: 'التلاوات المحفوظة',
                     onPressed: _openDownloads,
-                    icon: const Icon(Icons.download_for_offline_outlined),
+                    icon: Icon(
+                      Icons.download_for_offline_outlined,
+                      color: context.appColors.primary,
+                    ),
                   ),
                 const SizedBox(width: 8),
               ],
@@ -506,45 +544,59 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
                             _continueReading(positionSnapshot.data),
                       ),
                 ),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final scale = MediaQuery.textScalerOf(context).scale(1);
-                    final scrollable =
-                        constraints.maxWidth < 360 || scale > 1.15;
-                    return Directionality(
-                      textDirection: TextDirection.rtl,
-                      child: TabBar(
-                        key: const ValueKey('quran-hub-tabs'),
-                        isScrollable: scrollable,
-                        tabAlignment: scrollable
-                            ? TabAlignment.start
-                            : TabAlignment.fill,
-                        indicatorSize: TabBarIndicatorSize.label,
-                        indicatorWeight: 2,
-                        dividerHeight: 1,
-                        onTap: (index) {
-                          final tab = _QuranHubTab.values[index];
-                          setState(() {
-                            _hubTab = tab;
-                            _visitedTabs.add(tab);
-                            // Re-selecting an already-active personal tab
-                            // is also a request for current data.
-                            if (tab != _QuranHubTab.surahs &&
-                                tab != _QuranHubTab.divisions) {
-                              _bumpPersonalActivation(tab);
-                            }
-                          });
-                        },
-                        tabs: const [
-                          Tab(text: 'السور'),
-                          Tab(text: 'الأجزاء'),
-                          Tab(text: 'المرجعيات'),
-                          Tab(text: 'الختمات'),
-                          Tab(text: 'الملاحظات'),
-                        ],
-                      ),
-                    );
-                  },
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      return Directionality(
+                        textDirection: TextDirection.rtl,
+                        child: TabBar(
+                          key: const ValueKey('quran-hub-tabs'),
+                          isScrollable: true,
+                          tabAlignment: TabAlignment.start,
+                          labelPadding: const EdgeInsets.symmetric(
+                            horizontal: 13,
+                          ),
+                          labelStyle: const TextStyle(
+                            fontFamily: AppFonts.thmanyahSans,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                          unselectedLabelStyle: const TextStyle(
+                            fontFamily: AppFonts.thmanyahSans,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                          ),
+                          indicator: BoxDecoration(
+                            color: context.appColors.primaryContainer,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          indicatorSize: TabBarIndicatorSize.tab,
+                          dividerColor: Colors.transparent,
+                          onTap: (index) {
+                            final tab = _QuranHubTab.values[index];
+                            setState(() {
+                              _hubTab = tab;
+                              _visitedTabs.add(tab);
+                              // Re-selecting an already-active personal tab
+                              // is also a request for current data.
+                              if (tab != _QuranHubTab.surahs &&
+                                  tab != _QuranHubTab.divisions) {
+                                _bumpPersonalActivation(tab);
+                              }
+                            });
+                          },
+                          tabs: const [
+                            Tab(text: 'السور'),
+                            Tab(text: 'الأجزاء'),
+                            Tab(text: 'المرجعيات'),
+                            Tab(text: 'الختمات'),
+                            Tab(text: 'الملاحظات'),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
                 ),
                 Expanded(
                   child: IndexedStack(
@@ -614,6 +666,8 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
       store: _annotationStore,
       embedded: true,
       notesOnly: true,
+      pageForAyah: (key) async =>
+          (await widget.navigation!.resolveAyah(key))?.pageKey.pageNumber,
       onOpenAyah: (key) async =>
           _openTarget(await widget.navigation!.resolveAyah(key)),
     ),
@@ -803,98 +857,112 @@ final class _ReadingContinuationHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final hasHistory = position != null;
     final surah =
         position?.surahName ??
         (position?.ayahKey == null
             ? null
             : 'السورة ${ArabicNumerals.integer(position!.ayahKey!.surahNumber)}');
-    Widget icon() => Container(
-      width: 44,
-      height: 44,
-      decoration: BoxDecoration(
-        color: colors.primaryContainer,
-        borderRadius: BorderRadius.circular(14),
-      ),
-      child: Icon(Icons.menu_book_rounded, color: colors.primary),
-    );
-    Widget copy() => Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          'آخر موضع قراءة',
-          style: TextStyle(
-            fontFamily: AppFonts.thmanyahSans,
-            fontSize: 12,
-            color: colors.textSecondary,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          loading
-              ? 'جارٍ تحميل موضع القراءة…'
-              : hasHistory
-              ? 'سورة $surah · صفحة ${ArabicNumerals.integer(position!.pageNumber)}'
-              : 'ابدأ من سورة الفاتحة · صفحة ١',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontFamily: AppFonts.thmanyahSans,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    );
-    Widget action() => TextButton(
-      onPressed: loading ? null : onContinue,
-      child: Text(hasHistory ? 'متابعة القراءة' : 'ابدأ القراءة'),
-    );
+    final fg = dark ? colors.textPrimary : Colors.white;
+    final fgSoft = dark ? colors.textSecondary : Colors.white70;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-      child: AppGlassSurface(
-        borderRadius: BorderRadius.circular(18),
-        level: AppGlassSurfaceLevel.reader,
-        child: Semantics(
-          container: true,
-          label: hasHistory
-              ? 'آخر موضع قراءة، سورة $surah، صفحة ${position!.pageNumber}'
-              : 'لا يوجد موضع قراءة سابق',
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final scale = MediaQuery.textScalerOf(context).scale(1);
-                final compact = constraints.maxWidth < 360 || scale > 1.15;
-                if (compact) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          icon(),
-                          const SizedBox(width: 12),
-                          Expanded(child: copy()),
-                        ],
-                      ),
-                      Align(
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: action(),
-                      ),
-                    ],
-                  );
-                }
-                return Row(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+      child: Semantics(
+        container: true,
+        label: hasHistory
+            ? 'آخر موضع قراءة، سورة $surah، صفحة ${position!.pageNumber}'
+            : 'لا يوجد موضع قراءة سابق',
+        child: Container(
+          decoration: BoxDecoration(
+            color: dark ? colors.primaryContainer : colors.primary,
+            borderRadius: BorderRadius.circular(26),
+          ),
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+          child: Row(
+            children: [
+              Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(
+                  color: dark
+                      ? colors.primary.withValues(alpha: 0.18)
+                      : Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(17),
+                ),
+                child: Icon(
+                  Icons.menu_book_rounded,
+                  color: dark ? colors.primary : Colors.white,
+                  size: 28,
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    icon(),
-                    const SizedBox(width: 12),
-                    Expanded(child: copy()),
-                    const SizedBox(width: 8),
-                    action(),
+                    Text(
+                      'آخر موضع قراءة',
+                      style: TextStyle(
+                        fontFamily: AppFonts.thmanyahSans,
+                        fontSize: 12.5,
+                        color: fgSoft,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      loading
+                          ? 'جارٍ تحميل موضع القراءة…'
+                          : hasHistory
+                          ? 'سورة $surah'
+                          : 'سورة الفاتحة',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: AppFonts.thmanyahSans,
+                        fontSize: 21,
+                        fontWeight: FontWeight.w700,
+                        color: fg,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      hasHistory
+                          ? 'صفحة ${ArabicNumerals.integer(position!.pageNumber)}'
+                          : 'صفحة ١ · بداية المصحف',
+                      style: TextStyle(
+                        fontFamily: AppFonts.thmanyahSans,
+                        fontSize: 13,
+                        color: fgSoft,
+                      ),
+                    ),
                   ],
-                );
-              },
-            ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              FilledButton(
+                onPressed: loading ? null : onContinue,
+                style: FilledButton.styleFrom(
+                  backgroundColor: dark ? colors.primary : Colors.white,
+                  foregroundColor: dark
+                      ? colors.primaryContainer
+                      : colors.primary,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  textStyle: const TextStyle(
+                    fontFamily: AppFonts.thmanyahSans,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: Text(hasHistory ? 'متابعة' : 'ابدأ'),
+              ),
+            ],
           ),
         ),
       ),
@@ -994,35 +1062,76 @@ final class _QuranDivisionsTabState extends State<_QuranDivisionsTab> {
       ),
       _QuranIndexKind.surahs => throw StateError('Unsupported division kind'),
     };
+    final colors = context.appColors;
+    final summary = switch (_kind) {
+      _QuranIndexKind.juzs =>
+        '${ArabicNumerals.integer(widget.data.juzs.length)} جزءًا في المصحف',
+      _QuranIndexKind.hizbs =>
+        '${ArabicNumerals.integer(widget.data.hizbs.length)} حزبًا في المصحف',
+      _QuranIndexKind.rubs =>
+        '${ArabicNumerals.integer(widget.data.rubs.length)} ربعًا في المصحف',
+      _QuranIndexKind.surahs => '',
+    };
     return Column(
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: DropdownButtonFormField<_QuranIndexKind>(
-            key: const ValueKey('quran-index-kind-picker'),
-            initialValue: _kind,
-            decoration: const InputDecoration(
-              labelText: 'تقسيم المصحف',
-              prefixIcon: Icon(Icons.format_list_bulleted_rounded),
-              border: OutlineInputBorder(),
-            ),
-            items: const [
-              DropdownMenuItem(
-                value: _QuranIndexKind.juzs,
-                child: Text('الأجزاء'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                key: const ValueKey('quran-index-kind-picker'),
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: colors.primaryContainer.withValues(alpha: 0.38),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: colors.outline.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    for (final (kind, title, count) in [
+                      (
+                        _QuranIndexKind.juzs,
+                        'الأجزاء',
+                        widget.data.juzs.length,
+                      ),
+                      (
+                        _QuranIndexKind.hizbs,
+                        'الأحزاب',
+                        widget.data.hizbs.length,
+                      ),
+                      (
+                        _QuranIndexKind.rubs,
+                        'الأرباع',
+                        widget.data.rubs.length,
+                      ),
+                    ])
+                      Expanded(
+                        child: _DivisionKindButton(
+                          title: title,
+                          count: count,
+                          selected: _kind == kind,
+                          onTap: () => setState(() => _kind = kind),
+                        ),
+                      ),
+                  ],
+                ),
               ),
-              DropdownMenuItem(
-                value: _QuranIndexKind.hizbs,
-                child: Text('الأحزاب'),
-              ),
-              DropdownMenuItem(
-                value: _QuranIndexKind.rubs,
-                child: Text('الأرباع'),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 10, 6, 0),
+                child: Text(
+                  summary,
+                  style: TextStyle(
+                    fontFamily: AppFonts.thmanyahSans,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textSecondary,
+                  ),
+                ),
               ),
             ],
-            onChanged: (kind) {
-              if (kind != null) setState(() => _kind = kind);
-            },
           ),
         ),
         Expanded(
@@ -1078,17 +1187,68 @@ final class _SurahListState extends State<_SurahList> {
           child: TextField(
             key: const ValueKey('quran-surah-filter'),
             onChanged: (value) => setState(() => _query = value),
-            decoration: const InputDecoration(
-              labelText: 'ابحث باسم السورة أو رقمها',
-              prefixIcon: Icon(Icons.search_rounded),
+            style: const TextStyle(fontFamily: AppFonts.thmanyahSans),
+            decoration: InputDecoration(
+              hintText: 'ابحث باسم السورة أو رقمها',
+              hintStyle: const TextStyle(fontFamily: AppFonts.thmanyahSans),
+              prefixIcon: const Icon(Icons.search_rounded),
+              filled: true,
+              fillColor: context.appColors.primaryContainer.withValues(
+                alpha: 0.35,
+              ),
+              contentPadding: const EdgeInsets.symmetric(vertical: 14),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide.none,
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide.none,
+              ),
+              focusedBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(18),
+                borderSide: BorderSide(color: context.appColors.primary),
+              ),
             ),
           ),
         ),
         Expanded(
           child: visible.isEmpty
-              ? const Center(child: Text('لا توجد سورة مطابقة.'))
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(32),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.search_off_rounded,
+                          size: 44,
+                          color: context.appColors.textSecondary,
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          'لا توجد سورة مطابقة',
+                          style: TextStyle(
+                            fontFamily: AppFonts.thmanyahSans,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w700,
+                            color: context.appColors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'جرّب اسمًا آخر أو رقم السورة',
+                          style: TextStyle(
+                            fontFamily: AppFonts.thmanyahSans,
+                            color: context.appColors.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
               : ListView.separated(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 128),
                   itemCount: visible.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
@@ -1126,16 +1286,17 @@ final class _BoundaryList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListView.separated(
-    padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+    padding: const EdgeInsets.fromLTRB(16, 16, 16, 128),
     itemCount: boundaries.length,
     separatorBuilder: (_, _) => const SizedBox(height: 10),
     itemBuilder: (context, index) {
       final boundary = boundaries[index];
-      return _IndexTile(
+      return _DivisionTile(
         title:
             '$label ${ArabicNumerals.integer(boundary.number, groupThousands: false)}',
         subtitle:
-            'يبدأ من ${boundary.startsAt.surahNumber}:${boundary.startsAt.ayahNumber}',
+            'يبدأ من ${ArabicNumerals.integer(boundary.startsAt.surahNumber, groupThousands: false)}:${ArabicNumerals.integer(boundary.startsAt.ayahNumber, groupThousands: false)}',
+        total: boundaries.length,
         number: boundary.number,
         semanticsLabel: '$label ${boundary.number}',
         startPage: pageForBoundary(boundary),
@@ -1143,6 +1304,199 @@ final class _BoundaryList extends StatelessWidget {
       );
     },
   );
+}
+
+final class _DivisionKindButton extends StatelessWidget {
+  const _DivisionKindButton({
+    required this.title,
+    required this.count,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final int count;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '$title، ${ArabicNumerals.integer(count)}',
+      child: Material(
+        color: selected
+            ? (dark ? colors.primaryContainer : colors.primary)
+            : Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: TextStyle(
+                    fontFamily: AppFonts.thmanyahSans,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: selected
+                        ? (dark ? colors.textPrimary : colors.onPrimary)
+                        : colors.textPrimary,
+                  ),
+                ),
+                Text(
+                  ArabicNumerals.integer(count, groupThousands: false),
+                  style: TextStyle(
+                    fontFamily: AppFonts.thmanyahSans,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: selected
+                        ? (dark ? colors.textSecondary : colors.onPrimaryMuted)
+                        : colors.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+final class _DivisionTile extends StatelessWidget {
+  const _DivisionTile({
+    required this.title,
+    required this.subtitle,
+    required this.number,
+    required this.total,
+    required this.semanticsLabel,
+    required this.onTap,
+    this.startPage,
+  });
+
+  final String title;
+  final String subtitle;
+  final int number;
+  final int total;
+  final String semanticsLabel;
+  final VoidCallback onTap;
+  final int? startPage;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    final fraction = total <= 0 ? 0.0 : (number / total).clamp(0.0, 1.0);
+    return Semantics(
+      button: true,
+      label: semanticsLabel,
+      child: AppGlassSurface(
+        borderRadius: BorderRadius.circular(22),
+        level: AppGlassSurfaceLevel.reader,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(22),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+              child: Row(
+                children: [
+                  Container(
+                    width: 52,
+                    height: 52,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer,
+                      borderRadius: BorderRadius.circular(17),
+                    ),
+                    child: Text(
+                      ArabicNumerals.integer(number, groupThousands: false),
+                      style: TextStyle(
+                        fontFamily: AppFonts.outfit,
+                        fontSize: 17,
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 13),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppFonts.thmanyahSans,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          startPage == null
+                              ? subtitle
+                              : '$subtitle  •  صفحة ${ArabicNumerals.integer(startPage!, groupThousands: false)}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppFonts.thmanyahSans,
+                            fontSize: 13,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(999),
+                          child: LinearProgressIndicator(
+                            value: fraction,
+                            minHeight: 3.5,
+                            backgroundColor: colors.primaryContainer.withValues(
+                              alpha: 0.55,
+                            ),
+                            valueColor: AlwaysStoppedAnimation<Color>(
+                              colors.progress,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Container(
+                    width: 34,
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: colors.primaryContainer.withValues(alpha: 0.45),
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(
+                      Icons.chevron_left_rounded,
+                      size: 20,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 final class _IndexTile extends StatelessWidget {
@@ -1169,17 +1523,21 @@ final class _IndexTile extends StatelessWidget {
       button: true,
       label: semanticsLabel,
       child: AppGlassSurface(
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(22),
         level: AppGlassSurfaceLevel.reader,
         child: ListTile(
-          minTileHeight: 72,
+          minTileHeight: 78,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 14,
+            vertical: 6,
+          ),
           leading: SizedBox.square(
             dimension: 48,
             child: Container(
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: colors.primaryContainer,
-                borderRadius: BorderRadius.circular(15),
+                shape: BoxShape.circle,
               ),
               child: Text(
                 ArabicNumerals.integer(number, groupThousands: false),
@@ -1193,18 +1551,27 @@ final class _IndexTile extends StatelessWidget {
           ),
           title: Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontFamily: AppFonts.thmanyahSans,
+              fontSize: 18,
               fontWeight: FontWeight.w700,
+              color: colors.textPrimary,
             ),
           ),
           subtitle: Text(
             startPage == null
                 ? subtitle
                 : '$subtitle  •  صفحة ${ArabicNumerals.integer(startPage!, groupThousands: false)}',
-            style: const TextStyle(fontFamily: AppFonts.thmanyahSans),
+            style: TextStyle(
+              fontFamily: AppFonts.thmanyahSans,
+              fontSize: 13,
+              color: colors.textSecondary,
+            ),
           ),
-          trailing: const Icon(Icons.chevron_left_rounded),
+          trailing: Icon(
+            Icons.chevron_left_rounded,
+            color: colors.textSecondary,
+          ),
           onTap: onTap,
         ),
       ),
@@ -1351,8 +1718,11 @@ final class _QuranJumpSheet extends StatefulWidget {
 }
 
 class _QuranJumpSheetState extends State<_QuranJumpSheet> {
+  static const _lastKindKey = 'quran.jump.last_kind';
+  static _JumpKind? _cachedKind;
+
   final _page = TextEditingController();
-  _JumpKind _kind = _JumpKind.page;
+  _JumpKind _kind = _cachedKind ?? _JumpKind.page;
   late final Future<_QuranIndexData> _data;
   int _surahNumber = 1;
   int _ayahNumber = 1;
@@ -1363,6 +1733,7 @@ class _QuranJumpSheetState extends State<_QuranJumpSheet> {
   @override
   void initState() {
     super.initState();
+    _restoreKind();
     _data =
         Future.wait<Object>([
           widget.navigation.getSurahs(),
@@ -1378,6 +1749,29 @@ class _QuranJumpSheetState extends State<_QuranJumpSheet> {
             pageByAyah: const {},
           ),
         );
+  }
+
+  Future<void> _restoreKind() async {
+    if (_cachedKind != null) return;
+    final prefs = await SharedPreferences.getInstance();
+    final name = prefs.getString(_lastKindKey);
+    final restored = _JumpKind.values
+        .where((kind) => kind.name == name)
+        .firstOrNull;
+    if (!mounted || restored == null) return;
+    _cachedKind = restored;
+    setState(() => _kind = restored);
+  }
+
+  Future<void> _selectKind(_JumpKind kind) async {
+    setState(() {
+      _kind = kind;
+      _boundaryNumber = 1;
+      _error = null;
+    });
+    _cachedKind = kind;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_lastKindKey, kind.name);
   }
 
   @override
@@ -1441,25 +1835,25 @@ class _QuranJumpSheetState extends State<_QuranJumpSheet> {
           ),
         ),
         const SizedBox(height: 16),
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: SegmentedButton<_JumpKind>(
-            segments: const [
-              ButtonSegment(value: _JumpKind.page, label: Text('صفحة')),
-              ButtonSegment(value: _JumpKind.ayah, label: Text('آية')),
-              ButtonSegment(value: _JumpKind.juz, label: Text('جزء')),
-              ButtonSegment(value: _JumpKind.hizb, label: Text('حزب')),
-              ButtonSegment(value: _JumpKind.rub, label: Text('ربع')),
+        Row(
+          children: [
+            for (final (kind, title) in const [
+              (_JumpKind.page, 'صفحة'),
+              (_JumpKind.ayah, 'آية'),
+              (_JumpKind.juz, 'جزء'),
+              (_JumpKind.hizb, 'حزب'),
+              (_JumpKind.rub, 'ربع'),
+            ]) ...[
+              if (kind != _JumpKind.page) const SizedBox(width: 6),
+              Expanded(
+                child: _JumpKindChip(
+                  title: title,
+                  selected: _kind == kind,
+                  onTap: () => _selectKind(kind),
+                ),
+              ),
             ],
-            selected: {_kind},
-            onSelectionChanged: (selection) {
-              setState(() {
-                _kind = selection.single;
-                _boundaryNumber = 1;
-                _error = null;
-              });
-            },
-          ),
+          ],
         ),
         const SizedBox(height: 16),
         if (_kind == _JumpKind.page)
@@ -1583,6 +1977,57 @@ class _QuranJumpSheetState extends State<_QuranJumpSheet> {
       ],
     ),
   );
+}
+
+final class _JumpKindChip extends StatelessWidget {
+  const _JumpKindChip({
+    required this.title,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: title,
+      child: Material(
+        color: selected
+            ? (dark ? colors.primaryContainer : colors.primary)
+            : colors.primaryContainer.withValues(alpha: 0.38),
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(999),
+          child: Container(
+            height: 44,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Text(
+              title,
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(
+                fontFamily: AppFonts.thmanyahSans,
+                fontSize: 14.5,
+                fontWeight: FontWeight.w700,
+                color: selected
+                    ? (dark ? colors.textPrimary : colors.onPrimary)
+                    : colors.textPrimary,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 int? _parseLocalizedInt(String value) {

@@ -12,6 +12,7 @@ class AppPreferences {
     this.readerMode = WirdReaderMode.focus,
     this.quranAutoFollowEnabled = true,
     this.quranLiveTranslationVisible = false,
+    this.quranWordMeaningsEnabled = false,
   });
 
   final ThemeMode themeMode;
@@ -21,6 +22,7 @@ class AppPreferences {
   final WirdReaderMode readerMode;
   final bool quranAutoFollowEnabled;
   final bool quranLiveTranslationVisible;
+  final bool quranWordMeaningsEnabled;
 
   bool get isDarkMode => themeMode == ThemeMode.dark;
 
@@ -32,6 +34,7 @@ class AppPreferences {
     WirdReaderMode? readerMode,
     bool? quranAutoFollowEnabled,
     bool? quranLiveTranslationVisible,
+    bool? quranWordMeaningsEnabled,
   }) => AppPreferences(
     themeMode: themeMode ?? this.themeMode,
     palette: palette ?? this.palette,
@@ -43,5 +46,7 @@ class AppPreferences {
         quranAutoFollowEnabled ?? this.quranAutoFollowEnabled,
     quranLiveTranslationVisible:
         quranLiveTranslationVisible ?? this.quranLiveTranslationVisible,
+    quranWordMeaningsEnabled:
+        quranWordMeaningsEnabled ?? this.quranWordMeaningsEnabled,
   );
 }

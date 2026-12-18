@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:tasbeh/app/audio/application_media_controller.dart';
 import 'package:tasbeh/app/audio/application_media_player.dart';
+import 'package:tasbeh/features/quran/audio/application/maryam_alafasy.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_playback_request.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_repeat_state.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_response_delay.dart';
@@ -27,11 +28,16 @@ final class QuranMediaController extends ChangeNotifier
     _positionSubscription = playback.positionStream.listen((value) {
       if (!_isActive) return;
       _position.value = value;
+      if (_surahFileMode) _handleSurahFilePosition(value);
     });
     _durationSubscription = playback.durationStream.listen((value) {
       if (!_isActive || value == null || value <= Duration.zero) return;
       if (_duration != value) {
         _duration = value;
+        if (_surahFileMode) _isLoading = false;
+        notifyListeners();
+      } else if (_surahFileMode && _isLoading) {
+        _isLoading = false;
         notifyListeners();
       }
     });
@@ -69,12 +75,26 @@ final class QuranMediaController extends ChangeNotifier
   int _generation = 0;
   Object? _playbackError;
   QuranRepeatState _repeatState = const QuranRepeatState();
+
+  /// Task 14 prototype: one surah file (Maryam, Alafasy) whose ayah
+  /// timings drive the current ayah instead of per-ayah files.
+  bool _surahFileMode = false;
+  Duration _surahScopeEnd = Duration.zero;
+  AyahKey? _surahHighlightAyah;
+  bool _surahEnding = false;
   QuranResponseDelay? _responseDelay;
   int _responseGeneration = 0;
 
   Object? get playbackError => _playbackError;
   bool get isLoading => _isLoading;
   AyahKey? get currentAyahKey => _currentItem?.ayahKey;
+  bool get isSurahFileMode => _surahFileMode;
+
+  /// Ayah to highlight in the mushaf. In surah-file mode this is null
+  /// during the untimed introduction and the basmala (ayah 0 has no
+  /// canonical AyahKey); otherwise it is the current ayah.
+  AyahKey? get liveHighlightAyahKey =>
+      _surahFileMode ? _surahHighlightAyah : currentAyahKey;
 
   @override
   Object get mediaSupplement => this;
@@ -87,6 +107,8 @@ final class QuranMediaController extends ChangeNotifier
     if (totalPlayCount < 1 || totalPlayCount > 100) {
       throw ArgumentError.value(totalPlayCount, 'totalPlayCount');
     }
+    // Repeat scheduling is not implemented for the surah-file prototype.
+    if (_surahFileMode) return;
     switch (mode) {
       case QuranRepeatMode.none:
         await setAyahAdditionalRepeats(0);
@@ -102,6 +124,7 @@ final class QuranMediaController extends ChangeNotifier
 
   @override
   Future<void> setAyahAdditionalRepeats(int value) async {
+    if (_surahFileMode) return;
     _validateAdditionalRepeats(value);
     if (!_isActive || value == _repeatState.ayahAdditionalRepeats) return;
     final wasResponding = _repeatState.isResponding;
@@ -129,6 +152,7 @@ final class QuranMediaController extends ChangeNotifier
 
   @override
   Future<void> setRangeAdditionalRepeats(int value) async {
+    if (_surahFileMode) return;
     _validateAdditionalRepeats(value);
     if (!_isActive || value == _repeatState.rangeAdditionalRepeats) return;
     _repeatState = _repeatState.copyWith(
@@ -145,6 +169,7 @@ final class QuranMediaController extends ChangeNotifier
 
   @override
   Future<void> setRepeatAfterMe(bool enabled) async {
+    if (_surahFileMode) return;
     if (!_isActive || enabled == _repeatState.repeatAfterMe) return;
     final wasResponding = _repeatState.isResponding;
     _repeatState = _repeatState.copyWith(repeatAfterMe: enabled);
@@ -198,6 +223,10 @@ final class QuranMediaController extends ChangeNotifier
     _isPlaying = false;
     _isLoading = false;
     _currentIndex = 0;
+    _surahFileMode = false;
+    _surahScopeEnd = Duration.zero;
+    _surahHighlightAyah = null;
+    _surahEnding = false;
     notifyListeners();
     if (_playback case final ApplicationMediaSequencePlayback sequencePlayback
         when sequence.items.length > 1) {
@@ -218,6 +247,110 @@ final class QuranMediaController extends ChangeNotifier
       }
     }
     if (startGeneration == _generation) await _playCurrent();
+  }
+
+  /// Starts the Maryam surah-file prototype: [source] is the single
+  /// MP3Quran file (streamed or the verified download), playback begins
+  /// at [startPosition] (the first ayah's timing, or zero for the whole
+  /// surah including the basmala) and stops at [scopeEnd] (the last
+  /// requested ayah's timing end). Ayah timings drive [currentAyahKey],
+  /// the live highlight, skip next/previous and the media metadata, so
+  /// the existing reader follow, bottom bar, full player and background
+  /// notification work unchanged.
+  Future<void> startSurahFile({
+    required QuranPlaybackSequence sequence,
+    required ApplicationMediaSource source,
+    required Duration startPosition,
+    required Duration scopeEnd,
+  }) async {
+    final startGeneration = ++_generation;
+    _cancelResponseDelay();
+    await _playback.stop();
+    if (startGeneration != _generation) return;
+    _sequence = sequence;
+    _loader = null;
+    _resource = null;
+    _preparedResources = const [];
+    _usingNativeSequence = false;
+    _nativePlaylist = const [];
+    _nativePosition = 0;
+    _nativePlaysPerCycle = 0;
+    _duration = MaryamAlafasyPrototype.fileDuration;
+    _position.value = startPosition;
+    _playbackError = null;
+    _repeatState = const QuranRepeatState().copyWith(
+      currentAyah: sequence.items.first.ayahKey,
+      currentRangeIndex: 0,
+    );
+    _isActive = true;
+    _isPlaying = true;
+    _isLoading = true;
+    _currentIndex = 0;
+    _surahFileMode = true;
+    _surahScopeEnd = scopeEnd;
+    _surahEnding = false;
+    _surahHighlightAyah = _highlightAyahAt(startPosition);
+    notifyListeners();
+    await _playback.setSpeed(_speed);
+    if (startGeneration != _generation || !_isActive) return;
+    notifyListeners();
+    unawaited(
+      _playback
+          .play(source, initialPosition: startPosition)
+          .then((playedDuration) {
+            if (startGeneration != _generation || !_isActive) return;
+            if (playedDuration != null && playedDuration > Duration.zero) {
+              _duration = playedDuration;
+            }
+            _setStopped();
+          })
+          .catchError((Object error, StackTrace stackTrace) {
+            if (startGeneration != _generation) return;
+            _playbackError = error;
+            _setStopped(clearError: false);
+          }),
+    );
+  }
+
+  AyahKey? _highlightAyahAt(Duration position) {
+    final ayah = MaryamAlafasyPrototype.ayahAtPosition(position);
+    if (ayah == null || ayah == 0) return null;
+    return AyahKey(MaryamAlafasyPrototype.surahNumber, ayah);
+  }
+
+  void _handleSurahFilePosition(Duration value) {
+    if (!_surahFileMode || !_isActive || _surahEnding) return;
+    if (_surahScopeEnd > Duration.zero && value >= _surahScopeEnd) {
+      _surahEnding = true;
+      unawaited(stop());
+      return;
+    }
+    final items = _sequence?.items;
+    if (items == null || items.isEmpty) return;
+    final ayah = MaryamAlafasyPrototype.ayahAtPosition(value);
+    final firstAyah = items.first.ayahKey.ayahNumber;
+    final index = ayah == null
+        ? 0
+        : (ayah - firstAyah).clamp(0, items.length - 1);
+    final highlight = _highlightAyahAt(value);
+    var changed = false;
+    if (_isLoading) {
+      _isLoading = false;
+      changed = true;
+    }
+    if (index != _currentIndex) {
+      _currentIndex = index;
+      _repeatState = _repeatState.copyWith(
+        currentAyah: items[index].ayahKey,
+        currentRangeIndex: index,
+      );
+      changed = true;
+    }
+    if (highlight != _surahHighlightAyah) {
+      _surahHighlightAyah = highlight;
+      changed = true;
+    }
+    if (changed) notifyListeners();
   }
 
   Future<void> _playNativeSequence(
@@ -241,13 +374,10 @@ final class QuranMediaController extends ChangeNotifier
     notifyListeners();
     unawaited(
       sequencePlayback
-          .playSequence(
-            [
-              for (final logical in _nativePlaylist)
-                ApplicationMediaSource.file(_preparedResources[logical].fileUri),
-            ],
-            initialIndex: _nativePosition,
-          )
+          .playSequence([
+            for (final logical in _nativePlaylist)
+              ApplicationMediaSource.file(_preparedResources[logical].fileUri),
+          ], initialIndex: _nativePosition)
           .then((completed) {
             if (completed && token == _generation && _isActive) _setStopped();
           })
@@ -267,9 +397,8 @@ final class QuranMediaController extends ChangeNotifier
     return cycle * itemCount * ayahPlays + logicalIndex * ayahPlays;
   }
 
-  int get _currentNativeCycle => _nativePlaysPerCycle > 0
-      ? _nativePosition ~/ _nativePlaysPerCycle
-      : 0;
+  int get _currentNativeCycle =>
+      _nativePlaysPerCycle > 0 ? _nativePosition ~/ _nativePlaysPerCycle : 0;
 
   /// Expands the logical sequence by the active Ayah and range repeat
   /// values: `[cycle][item][iteration]`.
@@ -323,9 +452,7 @@ final class QuranMediaController extends ChangeNotifier
     _nativePosition = index;
     final logical = _nativePlaylist[index];
     final ayahPlays = _repeatState.ayahTotalPlays;
-    final cycle = _nativePlaysPerCycle > 0
-        ? index ~/ _nativePlaysPerCycle
-        : 0;
+    final cycle = _nativePlaysPerCycle > 0 ? index ~/ _nativePlaysPerCycle : 0;
     final iteration = ayahPlays > 0 ? index % ayahPlays + 1 : 1;
     _currentIndex = logical;
     _resource = _preparedResources[logical];
@@ -385,11 +512,13 @@ final class QuranMediaController extends ChangeNotifier
     final isCurrent = identical(item, _currentItem);
     final reciter = _resource?.recording.reciter ?? QuranAudioReciter.alafasy;
     return ApplicationMediaMetadata(
-      id:
-          '${QuranAudioRecording.providerId}:'
-          '${reciter.editionId}:'
-          '${QuranAudioRecording.bitrateKbps}:'
-          '${item.ayahKey.serialize()}:${item.globalAyahNumber}',
+      id: _surahFileMode
+          ? 'mp3quran:${MaryamAlafasyPrototype.recitationCode}:'
+                '${item.ayahKey.serialize()}'
+          : '${QuranAudioRecording.providerId}:'
+                '${reciter.editionId}:'
+                '${QuranAudioRecording.bitrateKbps}:'
+                '${item.ayahKey.serialize()}:${item.globalAyahNumber}',
       title: 'الآية ${item.ayahKey.ayahNumber}',
       album: item.surahName,
       artist: reciter.nameArabic,
@@ -436,7 +565,8 @@ final class QuranMediaController extends ChangeNotifier
       canPlay: _isActive && !_isLoading && !_isPlaying,
       canPause: _isActive && !_isLoading && _isPlaying,
       canStop: _isActive,
-      canSkipToPrevious: _isActive && !_isLoading && _currentIndex > 0,
+      canSkipToPrevious:
+          _isActive && !_isLoading && (_currentIndex > 0 || _surahFileMode),
       canSkipToNext: _isActive && !_isLoading && _currentIndex + 1 < itemCount,
       canSeek: _isActive && !_isLoading && _duration > Duration.zero,
       canSetSpeed: _isActive,
@@ -475,6 +605,7 @@ final class QuranMediaController extends ChangeNotifier
         : (requested > _duration ? _duration : requested);
     await _playback.seek(bounded);
     _position.value = bounded;
+    if (_surahFileMode) _handleSurahFilePosition(bounded);
   }
 
   @override
@@ -487,6 +618,25 @@ final class QuranMediaController extends ChangeNotifier
 
   @override
   Future<void> skipToPrevious() async {
+    if (_surahFileMode) {
+      if (!_isActive || _isLoading) return;
+      final current = _currentItem;
+      if (current == null) return;
+      final currentStart = MaryamAlafasyPrototype.timingForAyah(
+        current.ayahKey.ayahNumber,
+      ).start;
+      // Standard player behaviour: restart the ayah when well into it,
+      // otherwise go to the previous ayah in scope.
+      final target =
+          _position.value > currentStart + const Duration(seconds: 3) ||
+              _currentIndex == 0
+          ? currentStart
+          : MaryamAlafasyPrototype.timingForAyah(
+              _sequence!.items[_currentIndex - 1].ayahKey.ayahNumber,
+            ).start;
+      await seek(target);
+      return;
+    }
     if (!capabilities.canSkipToPrevious) return;
     final playback = _playback;
     if (_usingNativeSequence && playback is ApplicationMediaSequencePlayback) {
@@ -501,6 +651,14 @@ final class QuranMediaController extends ChangeNotifier
 
   @override
   Future<void> skipToNext() async {
+    if (_surahFileMode) {
+      if (!capabilities.canSkipToNext) return;
+      final next = _sequence!.items[_currentIndex + 1];
+      await seek(
+        MaryamAlafasyPrototype.timingForAyah(next.ayahKey.ayahNumber).start,
+      );
+      return;
+    }
     if (!capabilities.canSkipToNext) return;
     final playback = _playback;
     if (_usingNativeSequence && playback is ApplicationMediaSequencePlayback) {
@@ -692,6 +850,10 @@ final class QuranMediaController extends ChangeNotifier
     _duration = Duration.zero;
     _position.value = Duration.zero;
     _repeatState = const QuranRepeatState();
+    _surahFileMode = false;
+    _surahScopeEnd = Duration.zero;
+    _surahHighlightAyah = null;
+    _surahEnding = false;
     if (clearError) _playbackError = null;
     notifyListeners();
   }

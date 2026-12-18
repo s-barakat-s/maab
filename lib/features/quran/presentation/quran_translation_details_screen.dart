@@ -291,6 +291,13 @@ final class _TranslationContent extends StatelessWidget {
             color: colors.surfaceElevated,
             borderRadius: BorderRadius.circular(24),
             border: Border.all(color: colors.outline.withValues(alpha: .45)),
+            boxShadow: [
+              BoxShadow(
+                color: colors.primary.withValues(alpha: .06),
+                blurRadius: 24,
+                offset: const Offset(0, 10),
+              ),
+            ],
           ),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
@@ -309,21 +316,68 @@ final class _TranslationContent extends StatelessWidget {
                 const SizedBox(height: 14),
                 Divider(color: colors.divider.withValues(alpha: .55)),
                 const SizedBox(height: 14),
-                UthmanicAyahText(
-                  text: content.ayah.textUthmani,
-                  ayahNumber: content.ayah.key.ayahNumber,
-                  semanticLabel:
-                      'الآية $ayahNumber: ${content.ayah.textUthmani}',
-                  style: TextStyle(color: colors.textPrimary),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: colors.surfaceSoft,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: UthmanicAyahText(
+                      text: content.ayah.textUthmani,
+                      ayahNumber: content.ayah.key.ayahNumber,
+                      semanticLabel:
+                          'الآية $ayahNumber: ${content.ayah.textUthmani}',
+                      style: TextStyle(color: colors.textPrimary),
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
         ),
-        const SizedBox(height: 28),
-        EnglishQuranTranslationText(
-          text: content.translation.translation,
-          color: colors.textPrimary,
+        const SizedBox(height: 20),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.surfaceElevated,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: colors.outline.withValues(alpha: .45)),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  textDirection: TextDirection.ltr,
+                  children: [
+                    Icon(
+                      Icons.translate_rounded,
+                      size: 20,
+                      color: colors.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'English translation',
+                      textDirection: TextDirection.ltr,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontFamily: AppFonts.outfit,
+                        color: colors.primary,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Divider(color: colors.divider.withValues(alpha: .55)),
+                const SizedBox(height: 12),
+                EnglishQuranTranslationText(
+                  text: content.translation.translation,
+                  color: colors.textPrimary,
+                ),
+              ],
+            ),
+          ),
         ),
         if (content.translation.footnotes case final footnotes?
             when footnotes.isNotEmpty) ...[

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
+import 'package:tasbeh/features/quran/audio/application/maryam_alafasy.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_audio_preflight.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_audio_runtime.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_playback_request.dart';
@@ -404,6 +405,17 @@ Future<bool> prepareConsentAndPlayQuran(
   required QuranRepository repository,
   required QuranListeningChoice choice,
 }) async {
+  // Task 14 prototype: Alafasy + a range inside Maryam plays from the
+  // single MP3Quran surah file. Consent (stream or download) is
+  // collected here, exactly like the per-ayah download consent below.
+  if (action is QuranAudioRuntime) {
+    final runtime = action;
+    await runtime.ensureReciterPreferenceLoaded();
+    if (runtime.isMaryamPrototypeRequest(choice.request)) {
+      if (!context.mounted) return false;
+      return _prepareMaryamAndPlay(context, runtime, repository, choice);
+    }
+  }
   late final QuranAudioPreflight preflight;
   try {
     preflight = await action.prepareRequest(repository, choice.request);
@@ -448,6 +460,178 @@ Future<bool> showQuranPreparationSheet(
         _QuranPreparationDialog(action: action, preflight: preflight),
   );
   return result ?? false;
+}
+
+Future<bool> _prepareMaryamAndPlay(
+  BuildContext context,
+  QuranAudioRuntime runtime,
+  QuranRepository repository,
+  QuranListeningChoice choice,
+) async {
+  await runtime.maryamStore.refresh();
+  if (!context.mounted) return false;
+  if (runtime.maryamStore.isDownloaded) {
+    return runtime.playMaryamPrototype(repository, choice.request);
+  }
+  final decision = await showModalBottomSheet<String>(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => Directionality(
+      textDirection: TextDirection.rtl,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: context.appColors.primary.withValues(
+                    alpha: .1,
+                  ),
+                  foregroundColor: context.appColors.primary,
+                  child: const Icon(Icons.graphic_eq_rounded),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'تلاوة سورة مريم',
+                    style: Theme.of(context).textTheme.headlineSmall,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'مشاري راشد العفاسي — ملف سورة كامل من MP3Quran '
+              '(${_formatDecimalMegabytes(MaryamAlafasyPrototype.totalBytes)}) '
+              'مع تظليل الآية أثناء التلاوة. النطاق: ${choice.label}.',
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).pop('stream'),
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('تشغيل بالبث الآن'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).pop('download'),
+              icon: const Icon(Icons.download_rounded),
+              label: const Text('تنزيل ثم التشغيل دون اتصال'),
+            ),
+            const SizedBox(height: 8),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('إلغاء'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (!context.mounted || decision == null) return false;
+  if (decision == 'download') {
+    final downloaded = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _MaryamDownloadDialog(runtime: runtime),
+    );
+    if (downloaded != true || !context.mounted) return false;
+  }
+  return runtime.playMaryamPrototype(repository, choice.request);
+}
+
+final class _MaryamDownloadDialog extends StatefulWidget {
+  const _MaryamDownloadDialog({required this.runtime});
+
+  final QuranAudioRuntime runtime;
+
+  @override
+  State<_MaryamDownloadDialog> createState() => _MaryamDownloadDialogState();
+}
+
+class _MaryamDownloadDialogState extends State<_MaryamDownloadDialog> {
+  bool _finishing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.runtime.maryamStore.addListener(_refresh);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _download());
+  }
+
+  Future<void> _download() async {
+    final completed = await widget.runtime.maryamStore.download();
+    if (!mounted || _finishing) return;
+    if (completed) {
+      _finishing = true;
+      Navigator.of(context).pop(true);
+    }
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    widget.runtime.maryamStore.removeListener(_refresh);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.runtime.maryamStore;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        icon: const Icon(Icons.downloading_rounded),
+        title: const Text('تنزيل سورة مريم'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LinearProgressIndicator(
+              value: store.receivedBytes == 0 ? null : store.progress,
+            ),
+            const SizedBox(height: 16),
+            Text(
+              '${_formatDecimalMegabytes(store.receivedBytes)} من '
+              '${_formatDecimalMegabytes(store.totalBytes)}',
+              textAlign: TextAlign.center,
+            ),
+            if (store.errorMessage != null) ...[
+              const SizedBox(height: 8),
+              Text(store.errorMessage!, textAlign: TextAlign.center),
+            ],
+          ],
+        ),
+        actions: [
+          if (store.isDownloading)
+            TextButton(
+              onPressed: () => store.pause(),
+              child: const Text('إيقاف مؤقت'),
+            )
+          else if (!store.isDownloaded)
+            TextButton(
+              onPressed: _download,
+              child: Text(store.hasPartial ? 'استئناف' : 'إعادة المحاولة'),
+            ),
+          TextButton(
+            onPressed: () {
+              _finishing = true;
+              if (store.isDownloading) store.pause();
+              Navigator.of(context).pop(false);
+            },
+            child: const Text('إلغاء'),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 final class _QuranPreparationDialog extends StatefulWidget {

@@ -17,6 +17,7 @@ class AppPreferencesRepository extends ChangeNotifier {
   static const _readerModeKey = 'adhkar_reader_mode';
   static const _quranAutoFollowKey = 'quran_auto_follow';
   static const _quranLiveTranslationKey = 'quran_live_translation';
+  static const _quranWordMeaningsKey = 'quran_word_meanings';
 
   AppPreferences _value = const AppPreferences();
   Future<void>? _initialization;
@@ -49,6 +50,8 @@ class AppPreferencesRepository extends ChangeNotifier {
       quranAutoFollowEnabled: storage.getBool(_quranAutoFollowKey) ?? true,
       quranLiveTranslationVisible:
           storage.getBool(_quranLiveTranslationKey) ?? false,
+      quranWordMeaningsEnabled:
+          storage.getBool(_quranWordMeaningsKey) ?? false,
     );
     _appearanceChanges.value++;
     _adhkarFeedbackChanges.value++;
@@ -118,5 +121,12 @@ class AppPreferencesRepository extends ChangeNotifier {
     notifyListeners();
     final storage = await SharedPreferences.getInstance();
     await storage.setBool(_quranLiveTranslationKey, visible);
+  }
+
+  Future<void> setQuranWordMeaningsEnabled(bool enabled) async {
+    _value = _value.copyWith(quranWordMeaningsEnabled: enabled);
+    notifyListeners();
+    final storage = await SharedPreferences.getInstance();
+    await storage.setBool(_quranWordMeaningsKey, enabled);
   }
 }
