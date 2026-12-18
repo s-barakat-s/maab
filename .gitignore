@@ -55,3 +55,17 @@ packages/flutter_overlay_window/example/android/gradlew.bat
 packages/flutter_overlay_window/example/android/local.properties
 packages/flutter_overlay_window/example/build/
 packages/flutter_overlay_window/example/pubspec.lock
+
+# Local agent/tool artifacts and secrets
+.codex-attachments/
+.freebuff/
+*.apk
+*.aab
+*backup*
+.env
+.env.*
+*.keystore
+*.jks
+*.key
+*.pem
+credentials*.json
