@@ -18,6 +18,12 @@ class _TasbeehAppState extends State<TasbeehApp> {
   final _preferences = AppPreferencesRepository.instance;
   final _playerNavigationObserver = ApplicationPlayerNavigatorObserver();
 
+  /// Maintained by the main shell: true while the Radio tab's embedded
+  /// cabinet is the visible shell surface and Radio owns the audio
+  /// session. Consumed by the single shared player overlay to suppress
+  /// only the redundant Radio mini player.
+  final _radioCabinetNotifier = ValueNotifier<bool>(false);
+
   @override
   void initState() {
     super.initState();
@@ -59,6 +65,7 @@ class _TasbeehAppState extends State<TasbeehApp> {
             child: ApplicationPlayerOverlay(
               controller: ApplicationMediaRuntime.instance.controller,
               navigationObserver: _playerNavigationObserver,
+              radioCabinetNotifier: _radioCabinetNotifier,
               child: child ?? const SizedBox.shrink(),
             ),
           ),
@@ -73,6 +80,7 @@ class _TasbeehAppState extends State<TasbeehApp> {
             onAdhkarVibrationChanged: _preferences.setAdhkarVibration,
             adhkarSoundEnabled: feedback.adhkarSoundEnabled,
             onAdhkarSoundChanged: _preferences.setAdhkarSound,
+            radioCabinetNotifier: _radioCabinetNotifier,
           );
         },
       ),

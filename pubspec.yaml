@@ -93,6 +93,10 @@ flutter:
     - assets/data/adhkar/normalized/
     - assets/data/adhkar/manifests/
     - assets/data/quran/
+    - assets/data/radio/
+    - assets/images/radio/materials/
+    - assets/images/radio/materials/v4/
+    - assets/images/radio/materials/v5/
     # Temporary bundled recording for local Dhikr Audio development only.
     - assets/audio/adhkar/mishary_alafasy/morning.m4a
     # - assets/image/quran/mushaf/

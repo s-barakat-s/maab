@@ -7,6 +7,7 @@ abstract final class RafiqiIcons {
   static const quran = '$_root/quran.svg';
   static const journey = '$_root/journey.svg';
   static const more = '$_root/more.svg';
+  static const radio = '$_root/radio.svg';
   static const community = '$_root/community.svg';
   static const calendar = '$_root/calendar.svg';
   static const adhan = '$_root/adhan.svg';

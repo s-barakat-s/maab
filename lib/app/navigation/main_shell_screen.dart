@@ -10,12 +10,15 @@ import 'package:tasbeh/features/tasbeeh/presentation/screens/floating_tasbeeh_se
 import 'package:tasbeh/features/journey/presentation/screens/journey_screen.dart';
 import 'package:tasbeh/app/navigation/app_placeholder_screen.dart';
 import 'package:tasbeh/core/assets/rafiqi_icons.dart';
+import 'package:tasbeh/features/radio/application/radio_audio_runtime.dart';
+import 'package:tasbeh/features/radio/presentation/radio_feature_scope.dart';
+import 'package:tasbeh/features/radio/presentation/radio_routes.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/screens/tasbeeh_home_screen.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/screens/tasbeeh_statistics_screen.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/screens/manual_tasbeeh_logging.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/widgets/app_bottom_nav_bar.dart';
-import 'package:tasbeh/features/settings/presentation/screens/more_screen.dart';
+import 'package:tasbeh/features/settings/presentation/screens/appearance_screen.dart';
 import 'package:tasbeh/features/adhkar/data/repositories/adhkar_local_repository.dart';
 import 'package:tasbeh/features/adhkar/presentation/screens/wird_reader_screen.dart';
 import 'package:tasbeh/features/home/presentation/home_screen.dart';
@@ -46,6 +49,7 @@ class MainShellScreen extends StatefulWidget {
     required this.onAdhkarVibrationChanged,
     required this.adhkarSoundEnabled,
     required this.onAdhkarSoundChanged,
+    required this.radioCabinetNotifier,
     this.quranEntryBuilder,
     super.key,
   });
@@ -54,6 +58,13 @@ class MainShellScreen extends StatefulWidget {
   final ValueChanged<bool> onAdhkarVibrationChanged;
   final bool adhkarSoundEnabled;
   final ValueChanged<bool> onAdhkarSoundChanged;
+
+  /// True while the Radio tab's embedded vintage cabinet is the visible
+  /// main-shell surface AND Radio is the current audio owner. Maintained
+  /// by this shell and consumed by the shared player overlay so the
+  /// redundant Radio mini player is suppressed only for Radio-owned
+  /// sessions — never for an active Quran or Adhkar mini player.
+  final ValueNotifier<bool> radioCabinetNotifier;
 
   @visibleForTesting
   final Widget Function(QuranReadingPosition? position)? quranEntryBuilder;
@@ -69,6 +80,7 @@ class _MainShellScreenState extends State<MainShellScreen>
   TasbeehController get _tasbeeh => TasbeehAppScope.controller;
   int _tabIndex = 0;
   bool _tasbeehInitialized = false;
+  bool _radioOwnershipRelayAttached = false;
   final _visitedTabs = <int>{0};
   int _homeRefreshGeneration = 0;
 
@@ -101,6 +113,13 @@ class _MainShellScreenState extends State<MainShellScreen>
       _tabIndex = index;
       _visitedTabs.add(index);
     });
+    _syncRadioCabinetNotifier();
+    // The Radio runtime is constructed during the first Radio-tab build;
+    // attach its ownership relay right after that first frame so the
+    // cabinet suppression stays live from the very first session.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _attachRadioOwnershipRelay();
+    });
     if (isWarmQuranReopen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -108,6 +127,48 @@ class _MainShellScreenState extends State<MainShellScreen>
         }
       });
     }
+  }
+
+  /// True while the Radio tab's embedded cabinet is the visible shell
+  /// surface and Radio owns the shared audio session.
+  void _syncRadioCabinetNotifier() {
+    widget.radioCabinetNotifier.value =
+        _tabIndex == 4 &&
+        RadioAudioRuntime.exists &&
+        RadioAudioRuntime.instance.ownsSharedMediaSession;
+  }
+
+  /// Listens to the shared Radio runtime only after the feature has
+  /// actually been used, so the application bootstrap never constructs
+  /// Radio.
+  void _attachRadioOwnershipRelay() {
+    if (_radioOwnershipRelayAttached || !RadioAudioRuntime.exists) return;
+    _radioOwnershipRelayAttached = true;
+    RadioAudioRuntime.instance.addListener(_syncRadioCabinetNotifier);
+  }
+
+  /// The former More tab's only functionality — appearance settings —
+  /// stays reachable from the Home settings gear; the Radio tab replaced
+  /// the bottom-navigation destination.
+  Future<void> _openAppearanceSettings() async {
+    await Navigator.of(context).push<void>(
+      PageRouteBuilder(
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 160),
+        pageBuilder: (context, animation, secondaryAnimation) =>
+            const AppearanceScreen(),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: CurvedAnimation(
+              parent: animation,
+              curve: Curves.easeOut,
+              reverseCurve: Curves.easeIn,
+            ),
+            child: child,
+          );
+        },
+      ),
+    );
   }
 
   Future<void> _ensureTasbeehInitialized() =>
@@ -152,6 +213,9 @@ class _MainShellScreenState extends State<MainShellScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_radioOwnershipRelayAttached) {
+      RadioAudioRuntime.instance.removeListener(_syncRadioCabinetNotifier);
+    }
     super.dispose();
   }
 
@@ -309,6 +373,8 @@ class _MainShellScreenState extends State<MainShellScreen>
 
   @override
   Widget build(BuildContext context) {
+    // Re-attaches on the first shell build after Radio has been used.
+    _attachRadioOwnershipRelay();
     final pages = [
       HomeScreen(
         key: ValueKey('home-$_homeRefreshGeneration'),
@@ -316,7 +382,10 @@ class _MainShellScreenState extends State<MainShellScreen>
         onOpenAdhkar: _openAdhkarReader,
         onOpenJourney: _openJourney,
         onOpenPrayerTimes: () => _selectTab(3),
-        onOpenMore: () => _selectTab(4),
+        // The settings gear keeps the former More tab's appearance
+        // settings reachable after Radio replaced the tab destination.
+        onOpenMore: _openAppearanceSettings,
+        onOpenRadio: () => _selectTab(4),
         onOpenQuran: _openQuran,
       ),
       AdhkarCategoriesScreen(
@@ -331,7 +400,13 @@ class _MainShellScreenState extends State<MainShellScreen>
         title: 'مواقيت الصلاة',
         message: 'قريبًا: مواقيت الصلاة والتنبيه بموعد الأذان',
       ),
-      const MoreScreen(),
+      // Radio tab: mounted lazily on the first explicit selection. The
+      // widget config below is created only when the slot has been
+      // visited; the runtime singleton itself is constructed by that
+      // first build, never by application bootstrap. State (scroll,
+      // browsing, timers) is retained by the IndexedStack across tab
+      // switches; leaving the tab never stops playback.
+      const SizedBox.shrink(),
     ];
 
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -366,7 +441,16 @@ class _MainShellScreenState extends State<MainShellScreen>
                             TickerMode(
                               enabled: index == _tabIndex,
                               child: _visitedTabs.contains(index)
-                                  ? pages[index]
+                                  ? (index == 4
+                                        // Reusing the single feature entry
+                                        // and scope; a fresh widget config
+                                        // per build updates the retained
+                                        // element in place, preserving the
+                                        // Radio browsing state.
+                                        ? radioFeatureEntry(
+                                            scope: RadioFeatureScope.instance,
+                                          )
+                                        : pages[index])
                                   : const SizedBox.shrink(),
                             ),
                         ],

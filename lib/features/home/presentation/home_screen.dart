@@ -20,6 +20,7 @@ import 'dart:async';
 import 'package:tasbeh/features/home/domain/quran_reading.dart';
 import 'package:tasbeh/features/quran/domain/personal/quran_personal_models.dart';
 import 'package:tasbeh/features/home/presentation/widgets/prayer_header/prayer_header_section.dart';
+import 'package:tasbeh/features/radio/presentation/widgets/radio_home_hero_card.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_phrase.dart';
 import 'package:tasbeh/features/tasbeeh/data/repositories/tasbeeh_repository.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_task_context.dart';
@@ -42,6 +43,7 @@ class HomeScreen extends StatefulWidget {
     this.onOpenJourney,
     this.onOpenTasbeehStatistics,
     this.onOpenMore,
+    this.onOpenRadio,
     this.onOpenPrayerTimes,
     this.onOpenQuran,
     super.key,
@@ -51,6 +53,7 @@ class HomeScreen extends StatefulWidget {
   final VoidCallback? onOpenJourney;
   final VoidCallback? onOpenTasbeehStatistics;
   final VoidCallback? onOpenMore;
+  final VoidCallback? onOpenRadio;
   final VoidCallback? onOpenPrayerTimes;
   final Future<void> Function(QuranReadingPosition? position)? onOpenQuran;
 
@@ -398,6 +401,14 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
             onAdd: _showAddTaskSheet,
           ),
           const SizedBox(height: 20),
+          // Radio feature card: prominent illustrated entry placed
+          // directly after the daily Adhkar/wird card and before
+          // lower-priority Home content. Body tap opens the Radio tab;
+          // it never starts playback by itself.
+          if (widget.onOpenRadio != null) ...[
+            RadioHomeHeroCard(onOpenRadio: widget.onOpenRadio!),
+            const SizedBox(height: 20),
+          ],
           const _DhikrOfTheDay(),
           const SizedBox(height: 16),
           _QuickAccessSection(
