@@ -5602,6 +5602,8 @@ final class _QuranFloatingToolsMenu extends StatelessWidget {
 final class _TajweedColorGuideDialog extends StatelessWidget {
   const _TajweedColorGuideDialog();
 
+  // QCF V4 Light Color Key:
+  // https://api-docs.quran.foundation/docs/tutorials/fonts/font-rendering/#color-key
   static const _entries = <_TajweedColorGuideEntry>[
     _TajweedColorGuideEntry(
       color: Color(0xFFB50000),
@@ -5616,8 +5618,8 @@ final class _TajweedColorGuideDialog extends StatelessWidget {
     _TajweedColorGuideEntry(
       color: Color(0xFFFF7B00),
       name: 'المد الجائز المنفصل',
-      description:
-          'حرف مد وبعده همزة في كلمة أخرى؛ مقداره حسب طريق القراءة.',
+      description: 'حرف مد وبعده همزة في كلمة أخرى؛ يُمد 2 أو 4 أو 6 حركات '
+          'بحسب قواعد القراءة المطبقة.',
     ),
     _TajweedColorGuideEntry(
       color: Color(0xFFCE9E00),
