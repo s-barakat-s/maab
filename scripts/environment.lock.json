@@ -1,0 +1,169 @@
+{
+  "schemaVersion": "1.1",
+  "environmentName": "MAAB Windows development baseline",
+  "flutter": {
+    "version": "3.47.6",
+    "channel": "stable",
+    "frameworkRevision": "5fc346839b5d0eef006ed8404392afb4dfae428d",
+    "engineRevision": "692136cb6582dbfc5af3fb33c2515a069f2f66d0",
+    "dartVersion": "3.13.5",
+    "fvmOptional": true
+  },
+  "gradle": {
+    "wrapperVersion": "8.14",
+    "distribution": "all",
+    "androidGradlePlugin": "8.11.1",
+    "kotlinGradlePlugin": "2.2.20",
+    "flutterPluginLoader": "1.0.0"
+  },
+  "java": {
+    "buildRuntimePolicy": {
+      "requiredMajor": 21,
+      "referenceDistribution": "Android Studio JBR",
+      "referenceVersion": "21.0.6",
+      "exactReferenceRequired": false,
+      "otherPatchVersionsAllowed": true,
+      "selectionEvidence": "Resolved Flutter executable doctor -v output",
+      "notes": "Flutter-launched Android builds must use Java major 21. JBR 21.0.6 is the reference runtime; another Java 21 patch is accepted with a warning. Terminal Java is not the build-runtime authority."
+    },
+    "terminalReference": {
+      "distribution": "Eclipse Temurin",
+      "version": "17.0.16+8",
+      "required": false
+    },
+    "compilation": {
+      "javaSource": "17",
+      "javaTarget": "17",
+      "kotlinJvmTarget": "17"
+    }
+  },
+  "android": {
+    "compileSdk": 36,
+    "targetSdk": 36,
+    "minSdk": 24,
+    "buildToolsVersion": "35.0.0",
+    "ndkVersion": "28.2.13676358",
+    "cmakeVersion": "3.22.1",
+    "requiredBuildPackages": [
+      "platforms;android-36",
+      "build-tools;35.0.0",
+      "ndk;28.2.13676358",
+      "cmake;3.22.1"
+    ],
+    "deploymentPackage": "platform-tools",
+    "provisioningPackage": "cmdline-tools;latest"
+  },
+  "externalTools": {
+    "node": {
+      "requiredForResearchStaging": true,
+      "supportedMajor": 22,
+      "referenceVersion": "22.17.1",
+      "npmRequired": false
+    },
+    "git": {
+      "required": true,
+      "referenceVersion": "2.50.0.windows.1",
+      "exactReferenceRequired": false
+    },
+    "adb": {
+      "requiredForDeploymentOnly": true,
+      "referenceVersion": "35.0.2",
+      "exactReferenceRequired": false
+    },
+    "androidCommandLineTools": {
+      "requiredForProvisioningOnly": true,
+      "referenceRevision": "19.0",
+      "exactReferenceRequired": false
+    },
+    "browser": {
+      "requiredForQpcPackGenerationOnly": true,
+      "requiredForNormalBuild": false
+    },
+    "python": {
+      "requiredForIndexMapGenerationOnly": true,
+      "requiredForNormalBuild": false
+    },
+    "fvm": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "lockFile": "pubspec.lock",
+    "localPathDependencies": [
+      "packages/flutter_overlay_window"
+    ],
+    "restoreCommand": [
+      "flutter",
+      "pub",
+      "get",
+      "--enforce-lockfile"
+    ]
+  },
+  "quranResources": {
+    "researchStagingModes": [
+      "Debug",
+      "Profile",
+      "PrivateQuranQA"
+    ],
+    "ordinaryReleaseStagesResearchResources": false,
+    "tajweedPack": {
+      "directory": "quran_resources/qpc_v4_tajweed_pack",
+      "trackedInventory": "quran_resources/qpc_v4_tajweed_pack_integrity.json",
+      "auditor": "tool/quran/qpc_v4/audit_qpc_v4_pack_integrity.js",
+      "documentation": "tool/quran/qpc_v4/README.md",
+      "gitIgnored": true,
+      "gitLfs": false,
+      "researchOnly": true
+    },
+    "baseResearchPaths": [
+      "quran_resources/qpc_v4_tajweed_pack/manifest.json",
+      "quran_resources/qpc_v4_tajweed_pack/pages",
+      "quran_resources/qpc_v4_tajweed_pack/geometry",
+      "quran_resources/qpc_v4_tajweed_pack/licenses",
+      "quran_resources/qpc_v4_tajweed_pack/README_RESEARCH_ONLY.md",
+      "quran_resources/qpc_v4_tajweed_pack_integrity.json",
+      "tool/quran/qpc_v4/audit_qpc_v4_pack_integrity.js",
+      "quran_resources/qpc_research_core/quran_core.db",
+      "quran_resources/qpc_research_core/quran_core_manifest.json",
+      "quran_resources/tanzil_simple_1_1_copy/quran-simple.xml",
+      "quran_resources/tanzil_simple_1_1_copy/tanzil_simple_1_1_copy_text.json",
+      "quran_resources/tanzil_simple_1_1_copy/tanzil_simple_1_1_copy_text_manifest.json",
+      "tool/quran/tanzil/build_tanzil_copy_text.dart",
+      "quran_resources/quranenc_arabic_moyassar/source/arabic_moyassar.sqlite",
+      "quran_resources/quranenc_arabic_moyassar/source/translations_list_all.json",
+      "quran_resources/quranenc_arabic_moyassar/source/translations_list_ar.json",
+      "quran_resources/quranenc_arabic_moyassar/quranenc_arabic_moyassar_tafsir.json",
+      "quran_resources/quranenc_arabic_moyassar/quranenc_arabic_moyassar_manifest.json",
+      "tool/quran/quranenc/build_quranenc_muyassar.dart",
+      "quran_resources/quranenc_arabic_seraj/source/arabic_seraj.sqlite",
+      "quran_resources/quranenc_arabic_seraj/quranenc_arabic_seraj_manifest.json",
+      "quran_resources/single_font_comparison/fonts/uthmanic_hafs_v20.ttf",
+      "quran_resources/single_font_comparison/fonts/AmiriQuran.ttf"
+    ],
+    "standaloneResearchTargets": [
+      "tool/quran/qpc_v4/reflow_proof_main.dart",
+      "tool/quran/qpc_v4/reflow_tafsir_preview_main.dart",
+      "tool/quran/quran_font_comparison_main.dart",
+      "tool/quran/single_font_quran_proof_main.dart"
+    ],
+    "reflowPaths": [
+      "quran_resources/qpc_v4_reflow/manifest.json",
+      "quran_resources/qpc_v4_reflow/qpc_v4_reflow_glyphs.json",
+      "quran_resources/qpc_v4_reflow/LICENSE-NOTICE.md",
+      "quran_resources/qpc_v4_reflow/fonts",
+      "tool/quran/qpc_v4/build_qpc_v4_reflow_bundle.js"
+    ],
+    "integrityCoverageGaps": [
+      "As-Siraj is staged without an equivalent Gradle integrity task; its manifest records the source hash.",
+      "The two single-font comparison files are staged without a Gradle integrity task; their provenance document records checksums."
+    ]
+  },
+  "referenceVersions": {
+    "node": "22.17.1",
+    "git": "2.50.0.windows.1",
+    "adb": "35.0.2",
+    "androidCommandLineTools": "19.0",
+    "buildJdk": "Android Studio JBR 21.0.6",
+    "terminalJdk": "Eclipse Temurin 17.0.16+8"
+  }
+}
