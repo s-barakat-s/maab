@@ -126,7 +126,7 @@ class _QuranAyahShareSheetState extends State<QuranAyahShareSheet> {
   Widget build(BuildContext context) => Directionality(
     textDirection: TextDirection.rtl,
     child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

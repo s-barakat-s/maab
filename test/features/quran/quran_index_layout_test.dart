@@ -12,6 +12,7 @@ import 'package:tasbeh/features/quran/domain/navigation/quran_navigation.dart';
 import 'package:tasbeh/features/quran/domain/personal/quran_personal_models.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
 import 'package:tasbeh/features/quran/presentation/quran_index_screen.dart';
+import 'package:tasbeh/features/quran/presentation/quran_index_widgets.dart';
 import 'package:tasbeh/features/quran/presentation/quran_reader_screen.dart';
 
 void main() {
@@ -32,40 +33,39 @@ void main() {
             textScale: 1.3,
           );
 
-          final fatihahTile = find.ancestor(
-            of: find.text('الفاتحة'),
-            matching: find.byType(ListTile),
+          final row = find.byKey(const ValueKey('quran-surah-1'));
+          expect(row, findsOneWidget);
+          final ayahs = find.descendant(
+            of: row,
+            matching: find.text('٧ آيات'),
           );
-          expect(fatihahTile, findsOneWidget);
-          final subtitle = find.textContaining('٧ آية');
-          expect(subtitle, findsOneWidget);
-          expect(find.textContaining('صفحة ١'), findsWidgets);
+          final page = find.descendant(
+            of: row,
+            matching: find.text('صفحة ١'),
+          );
+          final name = find.descendant(
+            of: row,
+            matching: find.byType(QuranSurahName),
+          );
+          final star = find.descendant(
+            of: row,
+            matching: find.byType(QuranStarNumber),
+          );
+          final bounds = tester.getRect(row);
+          for (final part in [ayahs, page, name, star]) {
+            expect(part, findsOneWidget);
+            final rect = tester.getRect(part);
+            expect(bounds.contains(rect.topLeft), isTrue);
+            expect(bounds.contains(rect.bottomRight), isTrue);
+          }
           expect(
-            find.descendant(
-              of: fatihahTile,
-              matching: find.byIcon(Icons.chevron_left_rounded),
-            ),
+            tester.getRect(name).overlaps(tester.getRect(ayahs)),
+            isFalse,
+          );
+          expect(
+            find.byKey(ValueKey('quran-surah-${navigation.surahs.last.number}')),
             findsOneWidget,
           );
-
-          final badge = find.descendant(
-            of: fatihahTile,
-            matching: find.byWidgetPredicate(
-              (widget) =>
-                  widget is SizedBox &&
-                  widget.width == 48 &&
-                  widget.height == 48,
-            ),
-          );
-          expect(badge, findsOneWidget);
-          expect(tester.getSize(badge), const Size.square(48));
-
-          final titleRect = tester.getRect(find.text('الفاتحة'));
-          final subtitleRect = tester.getRect(subtitle);
-          final tileRect = tester.getRect(fatihahTile);
-          expect(tileRect.contains(titleRect.center), isTrue);
-          expect(tileRect.contains(subtitleRect.center), isTrue);
-          expect(find.text(navigation.surahs.last.nameArabic), findsOneWidget);
           _expectNoFrameworkException(tester);
         },
       );
@@ -73,7 +73,7 @@ void main() {
   }
 
   testWidgets(
-    'five hub tabs and division selector render without extra routes',
+    'three sections hold every list without extra routes',
     (tester) async {
       await _pumpIndex(
         tester,
@@ -85,28 +85,40 @@ void main() {
       );
 
       final hubTabs = find.byKey(const ValueKey('quran-hub-tabs'));
-      for (final label in [
-        'السور',
-        'الأجزاء',
-        'المرجعيات',
-        'الختمات',
-        'الملاحظات',
-      ]) {
+      for (final label in ['السور', 'الأجزاء', 'علاماتي']) {
         expect(
           find.descendant(of: hubTabs, matching: find.text(label)),
           findsOneWidget,
         );
       }
-      expect(find.text('آخر موضع قراءة'), findsOneWidget);
+      expect(find.byKey(const ValueKey('quran-continue')), findsOneWidget);
 
       await tester.tap(
         find.descendant(of: hubTabs, matching: find.text('الأجزاء')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('الجزء ١').hitTestable(), findsOneWidget);
-      await _selectDivisionAndExpect(tester, 'الأحزاب', 'الحزب ١');
-      await _selectDivisionAndExpect(tester, 'الأرباع', 'الربع ١');
-      expect(find.text('آخر موضع قراءة'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('quran-juz-1')).hitTestable(),
+        findsOneWidget,
+      );
+      // The quarters of a juz open under it, the first one named by its hizb.
+      expect(find.bySemanticsLabel(RegExp('الحزب ١')), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('quran-juz-toggle-1')));
+      await tester.pumpAndSettle();
+      expect(find.bySemanticsLabel(RegExp('الحزب ١')), findsOneWidget);
+
+      await tester.tap(
+        find.descendant(of: hubTabs, matching: find.text('علاماتي')),
+      );
+      // The personal lists keep loading from storage here.
+      await tester.pump(const Duration(milliseconds: 600));
+      final personalTabs = find.byKey(const ValueKey('quran-personal-tabs'));
+      for (final label in ['المرجعيات', 'الختمات', 'الملاحظات']) {
+        expect(
+          find.descendant(of: personalTabs, matching: find.text(label)),
+          findsOneWidget,
+        );
+      }
       _expectNoFrameworkException(tester);
     },
   );
@@ -128,7 +140,7 @@ void main() {
         readingPositionLoader: () => readingPosition.future,
       );
 
-      expect(find.text('الفاتحة'), findsOneWidget);
+      expect(find.byKey(const ValueKey('quran-surah-1')), findsOneWidget);
       expect(find.text('جارٍ تحميل موضع القراءة…'), findsOneWidget);
       expect(lazyNavigation.juzLoads, 0);
       expect(lazyNavigation.hizbLoads, 0);
@@ -151,7 +163,10 @@ void main() {
       divisionGate.complete();
       readingPosition.complete(null);
       await tester.pumpAndSettle();
-      expect(find.text('الجزء ١').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('quran-juz-1')).hitTestable(),
+        findsOneWidget,
+      );
     },
   );
 
@@ -163,7 +178,7 @@ void main() {
       navigation: retryNavigation,
       repository: retryRepository,
     );
-    expect(find.text('الفاتحة'), findsOneWidget);
+    expect(find.byKey(const ValueKey('quran-surah-1')), findsOneWidget);
 
     await tester.tap(find.text('الأجزاء'));
     await tester.pumpAndSettle();
@@ -171,7 +186,10 @@ void main() {
 
     await tester.tap(find.text('إعادة المحاولة'));
     await tester.pumpAndSettle();
-    expect(find.text('الجزء ١').hitTestable(), findsOneWidget);
+    expect(
+        find.byKey(const ValueKey('quran-juz-1')).hitTestable(),
+        findsOneWidget,
+      );
     expect(retryNavigation.juzLoads, 2);
   });
 
@@ -222,7 +240,7 @@ void main() {
       textScale: 1.3,
     );
 
-    await tester.tap(find.text('الفاتحة'));
+    await tester.tap(find.byKey(const ValueKey('quran-surah-1')));
     await tester.pumpAndSettle();
     expect(find.byType(QuranReaderScreen), findsOneWidget);
     expect(find.text('الفاتحة'), findsWidgets);
@@ -262,16 +280,16 @@ void main() {
         textScale: 1,
         readingPositionLoader: loadPosition,
       );
-      expect(find.textContaining('سورة الفاتحة · صفحة ١'), findsOneWidget);
+      expect(_continuePlace(tester), 'الآية ١ · صفحة ١');
 
-      await tester.tap(find.text('الفاتحة'));
+      await tester.tap(find.byKey(const ValueKey('quran-surah-1')));
       await tester.pumpAndSettle();
       expect(find.byType(QuranReaderScreen), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(loadCount, 2);
 
-      await tester.tap(find.text('الفاتحة'));
+      await tester.tap(find.byKey(const ValueKey('quran-surah-1')));
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -286,7 +304,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('سورة البقرة · صفحة ٢'), findsOneWidget);
+      expect(_continuePlace(tester), 'الآية ١ · صفحة ٢');
 
       staleRefresh.complete(
         QuranReadingPosition(
@@ -297,10 +315,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('سورة البقرة · صفحة ٢'), findsOneWidget);
-      expect(find.textContaining('سورة الفاتحة · صفحة ١'), findsNothing);
+      expect(_continuePlace(tester), 'الآية ١ · صفحة ٢');
 
-      await tester.tap(find.text('الفاتحة'));
+      await tester.tap(find.byKey(const ValueKey('quran-surah-1')));
       await tester.pumpAndSettle();
       await tester.pageBack();
       await tester.pumpAndSettle();
@@ -378,20 +395,9 @@ Future<void> _pumpIndexFrames(
   }
 }
 
-Future<void> _selectDivisionAndExpect(
-  WidgetTester tester,
-  String tabLabel,
-  String rowTitle,
-) async {
-  final picker = find.byKey(const ValueKey('quran-index-kind-picker'));
-  await tester.tap(picker);
-  await tester.pumpAndSettle();
-  await tester.tap(find.text(tabLabel).last);
-  await tester.pumpAndSettle();
-  expect(find.text(rowTitle).hitTestable(), findsOneWidget);
-  expect(find.byIcon(Icons.chevron_left_rounded).hitTestable(), findsWidgets);
-  _expectNoFrameworkException(tester);
-}
+String? _continuePlace(WidgetTester tester) => tester
+    .widget<Text>(find.byKey(const ValueKey('quran-continue-place')))
+    .data;
 
 void _expectNoFrameworkException(WidgetTester tester) {
   expect(tester.takeException(), isNull);

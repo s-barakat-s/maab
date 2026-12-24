@@ -8,6 +8,7 @@ import 'package:tasbeh/features/quran/audio/application/quran_playback_request.d
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_style.dart';
 
 final class QuranListeningScopeOption {
   const QuranListeningScopeOption({
@@ -38,11 +39,8 @@ Future<QuranListeningChoice?> showQuranListeningScopeSheet(
   required AyahKey customStart,
   required AyahKey customEnd,
 }) async {
-  final selected = await showModalBottomSheet<QuranListeningScopeOption>(
+  final selected = await showQuranSheet<QuranListeningScopeOption>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: true,
     builder: (context) => Directionality(
       textDirection: TextDirection.rtl,
       child: ConstrainedBox(
@@ -143,11 +141,8 @@ Future<QuranPlaybackRequest?> showQuranCustomRangeSheet(
   var endAyah = initialEnd.ayahNumber;
   String? error;
 
-  return showModalBottomSheet<QuranPlaybackRequest>(
+  return showQuranSheet<QuranPlaybackRequest>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: true,
     builder: (context) => StatefulBuilder(
       builder: (context, setModalState) {
         final start = AyahKey(startSurah, startAyah);
@@ -274,12 +269,8 @@ Future<bool?> showQuranDownloadConsentSheet(
   required String scopeLabel,
   bool startPlayback = true,
 }) {
-  return showModalBottomSheet<bool>(
+  return showQuranSheet<bool>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    isDismissible: true,
-    showDragHandle: true,
     builder: (context) => Builder(
       builder: (context) {
         final first = preflight.sequence.items.first;
@@ -473,11 +464,8 @@ Future<bool> _prepareMaryamAndPlay(
   if (runtime.maryamStore.isDownloaded) {
     return runtime.playMaryamPrototype(repository, choice.request);
   }
-  final decision = await showModalBottomSheet<String>(
+  final decision = await showQuranSheet<String>(
     context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: true,
     builder: (context) => Directionality(
       textDirection: TextDirection.rtl,
       child: Padding(

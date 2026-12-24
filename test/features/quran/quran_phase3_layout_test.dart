@@ -83,7 +83,7 @@ void main() {
     );
     await tester.tap(find.text('فتح الإعدادات'));
     await tester.pumpAndSettle();
-    expect(find.text('إعدادات عرض المصحف'), findsOneWidget);
+    expect(find.text('العرض'), findsOneWidget);
     expect(find.text('متابعة التلاوة تلقائيًا'), findsOneWidget);
     expect(find.text('مظهر الصفحة'), findsOneWidget);
     _expectNoException(tester);
