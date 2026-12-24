@@ -31,13 +31,18 @@ import 'package:tasbeh/features/quran/domain/personal/quran_personal_models.dart
 import 'package:tasbeh/features/quran/domain/translations/quran_translation.dart';
 import 'package:tasbeh/features/settings/data/repositories/app_preferences_repository.dart';
 import 'package:tasbeh/features/quran/presentation/quran_ayah_annotation_sheet.dart';
+import 'package:tasbeh/features/quran/presentation/quran_ayah_share_image.dart';
+import 'package:tasbeh/features/quran/presentation/quran_ayah_share_sheet.dart';
 import 'package:tasbeh/features/quran/presentation/quran_listening_sheets.dart';
 import 'package:tasbeh/features/quran/presentation/quran_reader_settings_sheet.dart';
 import 'package:tasbeh/features/quran/presentation/tafsir_details_screen.dart';
 import 'package:tasbeh/features/quran/presentation/quran_translation_details_screen.dart';
-import 'package:tasbeh/features/quran/presentation/quran_translation_download_sheet.dart';
 import 'package:tasbeh/features/quran/presentation/quran_ribbon_theme.dart';
 import 'package:tasbeh/features/quran/presentation/quran_word_meaning_popup.dart';
+import 'package:tasbeh/features/quran/presentation/uthmanic_ayah_text.dart';
+import 'package:tasbeh/features/quran/debug/tasmee_debug_screen.dart';
+
+enum _AyahShareType { image, text }
 
 /// RESEARCH ONLY — renders the unapproved QPC V4 content pack in debug builds.
 final class QpcV4TajweedReader extends StatefulWidget {
@@ -1702,10 +1707,89 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
 
   Future<void> _copyAyahSelection() => _copyOrShareAyahSelection(share: false);
 
-  /// TASK 13 — share the selected ayahs through the native Android
-  /// share sheet, with exactly the same formatted text as copy
-  /// (Uthmani/Tanzil text + surah/ayah reference, nothing added).
-  Future<void> _shareAyahSelection() => _copyOrShareAyahSelection(share: true);
+  Future<void> _shareAyahSelection() async {
+    final choice = await showModalBottomSheet<_AyahShareType>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.image_outlined),
+                title: const Text('مشاركة كصورة'),
+                onTap: () => Navigator.of(context).pop(_AyahShareType.image),
+              ),
+              ListTile(
+                leading: const Icon(Icons.notes_rounded),
+                title: const Text('مشاركة كنص'),
+                onTap: () => Navigator.of(context).pop(_AyahShareType.text),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    switch (choice) {
+      case _AyahShareType.image:
+        await _shareAyahSelectionAsImage();
+      case _AyahShareType.text:
+        await _copyOrShareAyahSelection(share: true);
+      case null:
+        return;
+    }
+  }
+
+  Future<void> _shareAyahSelectionAsImage() async {
+    final repository = widget.repository;
+    final anchor = _anchorAyahKey;
+    final extent = _extentAyahKey;
+    if (_copyingAyahs ||
+        repository == null ||
+        anchor == null ||
+        extent == null) {
+      return;
+    }
+    final start = anchor.compareTo(extent) <= 0 ? anchor : extent;
+    final end = anchor.compareTo(extent) <= 0 ? extent : anchor;
+    setState(() => _copyingAyahs = true);
+    try {
+      final ayahs = await _loadCompleteAyahRange(repository, start, end);
+      final surahs = <int, QuranSurah>{};
+      for (final number in ayahs.map((ayah) => ayah.key.surahNumber).toSet()) {
+        final surah = await repository.getSurah(number);
+        if (surah == null) {
+          throw StateError('Missing Surah metadata for $number');
+        }
+        surahs[number] = surah;
+      }
+      await KfgqpcUthmanicHafsFont.load();
+      if (!mounted) return;
+      final selection = QuranAyahShareSelection(ayahs, surahs);
+      final controller = widget.translationController;
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        useSafeArea: true,
+        isScrollControlled: true,
+        builder: (_) => QuranAyahShareSheet(
+          selection: selection,
+          loadTranslations: () async => controller == null
+              ? []
+              : loadInstalledShareTranslations(selection, controller),
+        ),
+      );
+    } on Object catch (error) {
+      debugPrint('Unable to prepare Quran share image: $error');
+      if (mounted) _showMessage('تعذر إنشاء صورة الآيات. حاول مرة أخرى.');
+    } finally {
+      if (mounted) setState(() => _copyingAyahs = false);
+    }
+  }
 
   Future<void> _copyOrShareAyahSelection({required bool share}) async {
     if (_copyingAyahs) return;
@@ -1841,7 +1925,6 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     }
     final (start, end) = range;
     setState(() => _loadingTranslation = true);
-    AyahKey? initialAyah;
     try {
       final indexes = await Future.wait<int?>([
         repository.resolveGlobalAyahIndex(start),
@@ -1856,27 +1939,23 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
         throw StateError('Selected Ayah boundaries are unavailable');
       }
       if (!mounted) return;
-      final available = await showQuranTranslationDownloadSheet(
-        context,
-        translationController,
-      );
-      if (available) initialAyah = start;
     } on Object catch (error) {
       debugPrint('Unable to show selected Ayah translation: $error');
       if (mounted) {
         _showMessage('تعذر تحميل الترجمة كاملة. حاول مرة أخرى.');
       }
+      return;
     } finally {
       if (mounted) setState(() => _loadingTranslation = false);
     }
-    if (!mounted || initialAyah == null) return;
+    if (!mounted) return;
     await Navigator.of(context).push<void>(
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 280),
         reverseTransitionDuration: const Duration(milliseconds: 240),
         pageBuilder: (context, animation, secondaryAnimation) =>
             QuranTranslationDetailsScreen(
-              initialAyah: initialAyah!,
+              initialAyah: start,
               repository: repository,
               translationController: translationController,
             ),
@@ -2469,6 +2548,24 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
                       wordMeaningsAvailable: widget.repository != null,
                       searchAvailable: widget.onOpenSearch != null,
                       quickJumpAvailable: widget.onRequestQuickJump != null,
+                      onTasmee: tasmeeDebugEnabled && widget.repository != null
+                          ? () => _invokeToolsAction(
+                              () => unawaited(
+                                Navigator.of(context).push<void>(
+                                  MaterialPageRoute(
+                                    builder: (_) => TasmeeDebugScreen(
+                                      repository: widget.repository!,
+                                      start:
+                                          _anchorAyahKey ??
+                                          widget.initialAyahKey ??
+                                          const AyahKey(1, 1),
+                                      end: _extentAyahKey,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            )
+                          : null,
                       onToggle: _toggleToolsMenu,
                       pageBookmarked: _pageBookmarked,
                       onOpenIndex: () => _invokeToolsAction(
@@ -2670,7 +2767,7 @@ final class _QuranLiveTranslationCard extends StatelessWidget {
                 style: TextStyle(
                   fontFamily: entry == null
                       ? AppFonts.thmanyahSans
-                      : AppFonts.outfit,
+                      : AppFonts.secondary,
                   height: 1.45,
                   color: colors.textPrimary,
                 ),
@@ -2682,7 +2779,7 @@ final class _QuranLiveTranslationCard extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               textDirection: TextDirection.ltr,
               style: TextStyle(
-                fontFamily: AppFonts.outfit,
+                fontFamily: AppFonts.secondary,
                 fontSize: 11,
                 color: colors.textSecondary,
               ),
@@ -5385,6 +5482,7 @@ final class _QuranFloatingToolsMenu extends StatelessWidget {
     required this.onTajweed,
     required this.onSearch,
     required this.onQuickJump,
+    this.onTasmee,
   });
 
   final GlobalKey buttonKey;
@@ -5407,6 +5505,7 @@ final class _QuranFloatingToolsMenu extends StatelessWidget {
   final VoidCallback onTajweed;
   final VoidCallback onSearch;
   final VoidCallback onQuickJump;
+  final VoidCallback? onTasmee;
 
   @override
   Widget build(BuildContext context) {
@@ -5581,6 +5680,12 @@ final class _QuranFloatingToolsMenu extends StatelessWidget {
                                     label: 'دعاء ختم القرآن',
                                     state: 'قريبًا',
                                   ),
+                                  if (onTasmee != null)
+                                    _FloatingToolsItem(
+                                      icon: Icons.mic_none,
+                                      label: 'التسميع التجريبي',
+                                      onTap: onTasmee,
+                                    ),
                                 ],
                               ),
                             ),
@@ -5618,7 +5723,8 @@ final class _TajweedColorGuideDialog extends StatelessWidget {
     _TajweedColorGuideEntry(
       color: Color(0xFFFF7B00),
       name: 'المد الجائز المنفصل',
-      description: 'حرف مد وبعده همزة في كلمة أخرى؛ يُمد 2 أو 4 أو 6 حركات '
+      description:
+          'حرف مد وبعده همزة في كلمة أخرى؛ يُمد 2 أو 4 أو 6 حركات '
           'بحسب قواعد القراءة المطبقة.',
     ),
     _TajweedColorGuideEntry(

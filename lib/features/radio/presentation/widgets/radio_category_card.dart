@@ -91,7 +91,7 @@ class RadioCategoryCard extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontFamily: AppFonts.display,
+                        fontFamily: AppFonts.primary,
                         color: const Color(0xFFF6F1E0),
                         fontSize: featured ? 27 : 20,
                         height: 1.25,

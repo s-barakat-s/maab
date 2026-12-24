@@ -98,7 +98,7 @@ class _FloatingTasbeehSettingsScreenState
                 Text(
                   'إعدادات السبحة العائمة',
                   style: TextStyle(
-                    fontFamily: AppFonts.display,
+                    fontFamily: AppFonts.primary,
                     color: colors.textPrimary,
                     fontSize: 31,
                     fontWeight: FontWeight.w700,

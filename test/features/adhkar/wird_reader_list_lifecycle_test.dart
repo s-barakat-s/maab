@@ -8,6 +8,7 @@ import 'package:tasbeh/features/adhkar/data/repositories/adhkar_progress_reposit
 import 'package:tasbeh/features/adhkar/presentation/screens/dhikr_details_screen.dart';
 import 'package:tasbeh/features/adhkar/presentation/screens/wird_reader_screen.dart';
 import 'package:tasbeh/features/settings/data/repositories/app_preferences_repository.dart';
+import 'package:tasbeh/features/adhkar_strand/adhkar_strand.dart' as strand;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -83,7 +84,8 @@ void main() {
     final category = _focusCategory();
     await tester.pumpWidget(_readerApp(category));
     await tester.pumpAndSettle();
-    final origin = find.text('ذكر يقال ثلاث مرات');
+    // Focus paints its words through RichText inside the strand reader.
+    final origin = find.byType(strand.WirdScreen);
     expect(origin, findsOneWidget);
 
     await tester.longPress(origin);

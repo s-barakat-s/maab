@@ -252,7 +252,7 @@ class _RadioHomeHeader extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
                     style: TextStyle(
-                      fontFamily: AppFonts.display,
+                      fontFamily: AppFonts.primary,
                       color: context.appColors.primary,
                       fontSize: 25,
                       height: 1.05,

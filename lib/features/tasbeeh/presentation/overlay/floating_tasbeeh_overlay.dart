@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:flutter/services.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_settings.dart';
@@ -267,6 +268,7 @@ class _FloatingTasbeehOverlayState extends State<FloatingTasbeehOverlay>
             textAlign: TextAlign.center,
             textDirection: TextDirection.rtl,
             style: TextStyle(
+              fontFamily: AppFonts.editorialFor(widget.state.selectedDhikrText),
               color: const Color(0xFFD8E0E6),
               fontSize: 10 * _scale(config),
               fontWeight: FontWeight.w600,

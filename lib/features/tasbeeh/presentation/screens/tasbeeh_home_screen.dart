@@ -1,14 +1,24 @@
+import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:tasbeh/features/tasbeeh/application/tasbeeh_controller.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/screens/tasbeeh_focus_screen.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
-import 'package:tasbeh/core/assets/rafiqi_icons.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_state.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_phrase.dart';
-
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_task_context.dart';
-import 'package:tasbeh/shared/widgets/rafiqi_svg_icon.dart';
+import 'package:tasbeh/features/tasbeeh/data/repositories/tasbeeh_appearance_repository.dart';
+import '../../domain/bead_style.dart';
+import '../../domain/misbaha_geometry.dart';
+import '../widgets/misbaha_motion.dart';
+import '../painters/misbaha_assets.dart';
+import '../painters/misbaha_painter.dart';
+import '../widgets/bead_style_sheet.dart';
+import '../widgets/dhikr_wheel.dart';
+import '../widgets/tasbeeh_icons.dart';
+import '../widgets/tasbeeh_theme.dart';
 
 part '../widgets/tasbeeh_counter_hero.dart';
 
@@ -54,97 +64,161 @@ class TasbeehHomeScreen extends StatefulWidget {
   State<TasbeehHomeScreen> createState() => _TasbeehHomeScreenState();
 }
 
-class _TasbeehHomeScreenState extends State<TasbeehHomeScreen>
-    with SingleTickerProviderStateMixin {
-  static const _chromeDuration = Duration(milliseconds: 480);
-  static const _chromeReverseDuration = Duration(milliseconds: 320);
+typedef _MotionInput = ({
+  String id,
+  int count,
+  int beads,
+  int? goal,
+  bool done,
+});
 
-  bool _focusActive = false;
-  bool _disableAnimations = false;
-  double? _normalTopInset;
-  late final AnimationController _chrome = AnimationController(
-    vsync: this,
-    duration: _chromeDuration,
-    reverseDuration: _chromeReverseDuration,
+class _TasbeehHomeScreenState extends State<TasbeehHomeScreen>
+    with TickerProviderStateMixin {
+  MisbahaAssets? _assets;
+  late final MisbahaMotion _motion;
+  int _draftTarget = 33;
+  BeadStyle get _style => _appearance.style == TasbeehBeadStyle.lapis
+      ? BeadStyle.sapphire
+      : BeadStyle.values.byName(_appearance.style.name);
+  double get _position => _completed
+      ? _appearance.beadCount.toDouble()
+      : MisbahaMotion.position(_liveState.currentCount, _appearance.beadCount);
+  // Immutable input snapshot for distinguishing taps, overlay updates,
+  // preference changes and duplicate notifications after persistence.
+  _MotionInput get _input => (
+    id: _liveState.selectedDhikrId,
+    count: _liveState.currentCount,
+    beads: _appearance.beadCount,
+    goal: _goal,
+    done: _completed,
   );
-  late final Animation<Offset> _topOut =
-      Tween<Offset>(begin: Offset.zero, end: const Offset(0, -1.15)).animate(
-        CurvedAnimation(
-          parent: _chrome,
-          curve: Curves.easeInCubic,
-          reverseCurve: Curves.easeOutCubic,
-        ),
-      );
-  late final Animation<Offset> _bottomOut =
-      Tween<Offset>(begin: Offset.zero, end: const Offset(0, 1.25)).animate(
-        CurvedAnimation(
-          parent: _chrome,
-          curve: Curves.easeInCubic,
-          reverseCurve: Curves.easeOutCubic,
-        ),
-      );
-  late final Animation<double> _chromeFade = Tween<double>(begin: 1, end: 0)
-      .animate(
-        CurvedAnimation(
-          parent: _chrome,
-          curve: const Interval(0, 0.72, curve: Curves.easeOut),
-          reverseCurve: const Interval(0.28, 1, curve: Curves.easeIn),
-        ),
-      );
+  late _MotionInput _previous;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _disableAnimations = MediaQuery.disableAnimationsOf(context);
+    _motion.reduceMotion = MediaQuery.disableAnimationsOf(context);
   }
+
+  void _syncMotion() {
+    final old = _previous;
+    final next = _input;
+    _previous = next;
+    _motion.vibration = _liveHaptic;
+    _motion.rippleEnabled = widget.focusController.settings.tapAnimationEnabled;
+    if (!_motion.customizing && _motion.style != _style) {
+      _motion.previewStyle(_style);
+    }
+    if (old == next) return;
+    if (old.id != next.id ||
+        old.beads != next.beads ||
+        old.goal != next.goal ||
+        old.done) {
+      _motion.settle(_position, next.done);
+    } else if (next.done || next.count > old.count) {
+      _motion.normalize(next.beads);
+      if (next.done) {
+        _motion.complete(next.beads, next.count);
+      } else if (_position == 0) {
+        _motion.passTerminal(next.beads);
+      } else {
+        _motion.advance(_position, last: false);
+      }
+    } else {
+      _motion.normalize(next.beads);
+      if (old.count % next.beads == 0 && next.count == old.count - 1) {
+        _motion.undoTerminal(next.beads);
+      } else {
+        _motion.rewind(_position);
+      }
+    }
+  }
+
+  final _appearance = TasbeehAppearanceRepository.instance;
+  late final AnimationController _chrome = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 480),
+    reverseDuration: const Duration(milliseconds: 320),
+  );
+  bool _focusActive = false;
+  bool _actionPending = false;
+  bool _repeatTaskCycle = false;
+  TasbeehState get _liveState => widget.focusController.state;
+  List<TasbeehPhrase> get _livePhrases => widget.focusController.phrases;
+  bool get _liveHaptic => widget.focusController.settings.hapticFeedbackEnabled;
+  bool get _isLinkedPhrase =>
+      widget.taskContext?.phraseId == _liveState.selectedDhikrId;
+  int? get _goal =>
+      (_isLinkedPhrase ? widget.taskContext?.targetCount : null) ??
+      _appearance.goalFor(_liveState.selectedDhikrId);
+  int get _goalProgress => !_isLinkedPhrase || _repeatTaskCycle
+      ? _liveState.currentCount
+      : widget.taskProgress ?? widget.taskContext!.initialProgress;
+  bool get _completed => _goal != null && _goalProgress >= _goal!;
 
   @override
   void initState() {
     super.initState();
-    // Phase 2A: the route subscribes to the application-owned controller so
-    // the visible count/phrase/haptic state stays live without being rebuilt
-    // by an ancestor. The controller is NOT disposed here — ownership stays
-    // with TasbeehAppScope.
+    _previous = _input;
+    _motion = MisbahaMotion(this, _style, _position, _completed);
+    _syncMotion();
+    _assets = MisbahaAssets.loaded;
+    if (_assets == null) {
+      MisbahaAssets.load().then((assets) {
+        if (mounted) setState(() => _assets = assets);
+      });
+    }
     widget.focusController.addListener(_onTasbeehChanged);
+    _appearance.addListener(_onTasbeehChanged);
+    unawaited(_appearance.initialize());
+    unawaited(widget.focusController.enableContinuousCounting());
   }
 
   void _onTasbeehChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {});
+    _syncMotion();
+    if (_completed && _focusActive) unawaited(_exitFocusMode());
   }
-
-  /// Live state from the subscribed authority (falls back to the injected
-  /// snapshot only for callers that pass a detached legacy state).
-  TasbeehState get _liveState =>
-      widget.taskContext == null ? widget.focusController.state : widget.state;
-
-  List<TasbeehPhrase> get _livePhrases => widget.focusController.phrases;
-
-  bool get _liveHaptic => widget.taskContext == null
-      ? widget.focusController.settings.hapticFeedbackEnabled
-      : widget.hapticEnabled;
 
   @override
   void didUpdateWidget(covariant TasbeehHomeScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.focusController != oldWidget.focusController) {
+    if (oldWidget.focusController != widget.focusController) {
       oldWidget.focusController.removeListener(_onTasbeehChanged);
       widget.focusController.addListener(_onTasbeehChanged);
+      unawaited(widget.focusController.enableContinuousCounting());
     }
+    _syncMotion();
+    if (_completed && _focusActive) unawaited(_exitFocusMode());
   }
 
   @override
   void dispose() {
     widget.focusController.removeListener(_onTasbeehChanged);
+    _appearance.removeListener(_onTasbeehChanged);
+    _motion.dispose();
     _chrome.dispose();
     super.dispose();
   }
 
+  void _count() {
+    if (!_motion.canCount) return;
+    if (_focusActive || _completed || _actionPending) return;
+    if (_liveHaptic) {
+      unawaited(
+        _goal == _goalProgress + 1
+            ? HapticFeedback.heavyImpact()
+            : HapticFeedback.lightImpact(),
+      );
+    }
+    widget.onIncrement();
+  }
+
   Future<void> _openFocusMode() async {
-    if (_focusActive || _chrome.isAnimating) return;
-    _normalTopInset = MediaQuery.paddingOf(context).top;
+    if (_focusActive || _completed) return;
     setState(() => _focusActive = true);
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    if (reduced) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       _chrome.value = 1;
     } else {
       await _chrome.forward();
@@ -153,7 +227,7 @@ class _TasbeehHomeScreenState extends State<TasbeehHomeScreen>
 
   Future<void> _exitFocusMode() async {
     if (!mounted || !_focusActive) return;
-    if (_disableAnimations) {
+    if (MediaQuery.disableAnimationsOf(context)) {
       _chrome.value = 0;
     } else {
       await _chrome.reverse();
@@ -161,138 +235,634 @@ class _TasbeehHomeScreenState extends State<TasbeehHomeScreen>
     if (mounted) setState(() => _focusActive = false);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isTaskMode = widget.taskContext != null;
-    final target = isTaskMode ? widget.taskContext!.targetCount : null;
-    final topInset = _normalTopInset ?? MediaQuery.paddingOf(context).top;
+  void _selectRelative(int offset) {
+    if (_actionPending || _livePhrases.isEmpty) return;
+    final index = _livePhrases.indexWhere(
+      (p) => p.id == _liveState.selectedDhikrId,
+    );
+    widget.onSelectDhikr(_livePhrases[(index + offset) % _livePhrases.length]);
+  }
 
-    final topChrome = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _TasbeehHeader(
-          isTaskMode: isTaskMode,
-          onBack: widget.onBack,
-          onOpenStatistics: widget.onOpenStatistics,
-          onOpenFocusMode: _openFocusMode,
-          hapticEnabled: _liveHaptic,
-          onHapticChanged: widget.onHapticChanged,
+  Future<void> _again() async {
+    if (_actionPending) return;
+    setState(() => _actionPending = true);
+    try {
+      // Resets only the visible phrase session. Recorded activity is retained.
+      _repeatTaskCycle = true;
+      await widget.focusController.resetSession();
+    } finally {
+      if (mounted) setState(() => _actionPending = false);
+    }
+  }
+
+  Future<void> _chooseGoal() async {
+    var goalText = _goal?.toString() ?? '';
+    final result = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('هدف التسبيح'),
+        content: TextFormField(
+          initialValue: goalText,
+          onChanged: (value) => goalText = value,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          decoration: const InputDecoration(
+            labelText: 'عدد التكرارات',
+            helperText: 'الهدف مستقل عن عدد الحبات',
+          ),
         ),
-        if (isTaskMode) ...[
-          const SizedBox(height: 8),
-          _LinkedTaskProgress(
-            phrase: widget.taskContext!.phraseText,
-            progress:
-                widget.taskProgress ?? widget.taskContext!.initialProgress,
-            target: widget.taskContext!.targetCount,
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, 0),
+            child: const Text('بدون هدف'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = int.tryParse(goalText);
+              if (value != null && value > 0) Navigator.pop(context, value);
+            },
+            child: const Text('حفظ'),
           ),
         ],
-      ],
+      ),
     );
+    // The route may still be finishing its reverse animation.
+    if (result != null) {
+      await _appearance.setGoal(
+        _liveState.selectedDhikrId,
+        result == 0 ? null : result,
+      );
+    }
+  }
 
-    final bottomChrome = Padding(
-      padding: const EdgeInsets.only(bottom: 102, top: 4),
-      child: isTaskMode
-          ? Row(
-              children: [
-                if (widget.onDecrement != null) ...[
-                  Expanded(
-                    child: _TasbeehTextAction(
-                      title: 'تراجع',
-                      icon: const Icon(Icons.undo_rounded, size: 20),
-                      onTap: widget.onDecrement!,
+  Future<void> _more() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.today_outlined),
+              title: Text(
+                'تسبيحات اليوم ${ArabicNumerals.integer(_liveState.dailyTotal)}',
+              ),
+            ),
+            if (widget.onDecrement != null)
+              ListTile(
+                leading: const Icon(Icons.undo),
+                title: const Text('تراجع'),
+                onTap: () {
+                  Navigator.pop(sheet);
+                  widget.onDecrement!();
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.spa_outlined),
+              title: const Text('وضع التركيز'),
+              onTap: () {
+                Navigator.pop(sheet);
+                _openFocusMode();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.list_rounded),
+              title: const Text('اختيار الذكر'),
+              onTap: () {
+                Navigator.pop(sheet);
+                _showDhikrSelector(context);
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('تسجيل من سبحة خارجية'),
+              onTap: () {
+                Navigator.pop(sheet);
+                widget.onOpenManualLog();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.picture_in_picture_alt),
+              title: const Text('السبحة العائمة'),
+              onTap: () {
+                Navigator.pop(sheet);
+                widget.onOpenSettings();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _collapsing(String name, Widget child) => AnimatedBuilder(
+    animation: _chrome,
+    child: child,
+    builder: (context, child) => ClipRect(
+      child: Align(
+        key: ValueKey(name),
+        heightFactor: 1 - _chrome.value,
+        child: IgnorePointer(
+          ignoring: _focusActive,
+          child: Opacity(opacity: 1 - _chrome.value, child: child),
+        ),
+      ),
+    ),
+  );
+
+  void _back() {
+    if (_motion.customizing) {
+      _motion.closeStyles(save: false);
+    } else if (widget.onBack != null) {
+      widget.onBack!();
+    } else {
+      Navigator.maybePop(context);
+    }
+  }
+
+  void _openStyles() {
+    _draftTarget = _appearance.beadCount;
+    _motion.openStyles();
+  }
+
+  void _saveStyle() {
+    final style = _motion.style;
+    _motion.closeStyles(save: true);
+    unawaited(
+      _appearance.setAppearance(
+        style == BeadStyle.sapphire
+            ? TasbeehBeadStyle.lapis
+            : TasbeehBeadStyle.values.byName(style.name),
+        _draftTarget,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => TasbeehFocusBehavior(
+    controller: widget.focusController,
+    active: _focusActive && !_completed,
+    onExit: _exitFocusMode,
+    child: Scaffold(
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        // Tight constraints let FittedBox scale up beyond the 390-point design.
+        child: SizedBox.expand(child: _page(context)),
+      ),
+    ),
+  );
+
+  Widget _page(BuildContext context) {
+    final controller = _motion;
+    final theme = TasbeehTheme.of(
+      dark: Theme.of(context).brightness == Brightness.dark,
+    );
+    final safe = MediaQuery.paddingOf(context);
+    return ListenableBuilder(
+      listenable: controller,
+      // System back closes the bead sheet first, then leaves the page as usual.
+      builder: (context, child) => PopScope(
+        canPop: !controller.customizing,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _motion.closeStyles(save: false);
+        },
+        child: child!,
+      ),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: DefaultTextStyle(
+          style: theme.sans(15),
+          child: LayoutBuilder(
+            builder: (context, box) {
+              // Design space: at least 390 x 800, scaled uniformly to the device.
+              final k = math.min(box.maxWidth / 390, box.maxHeight / 800);
+              final stage = Size(box.maxWidth / k, box.maxHeight / k);
+              return MediaQuery.withNoTextScaling(
+                child: FittedBox(
+                  fit: BoxFit.fill,
+                  child: SizedBox.fromSize(
+                    size: stage,
+                    child: AnimatedBuilder(
+                      animation: Listenable.merge([controller, _chrome]),
+                      builder: (context, _) =>
+                          _stage(theme, stage, safe.top / k, safe.bottom / k),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: _TasbeehTextAction(
-                    title: 'جلسة جديدة',
-                    icon: const RafiqiSvgIcon(RafiqiIcons.reset, size: 20),
-                    onTap: widget.onResetSession,
-                  ),
                 ),
-              ],
-            )
-          : Column(
-              children: [
-                _TasbeehActionCard(
-                  title: 'تسجيل من سبحة خارجية',
-                  description: 'أضف عددًا سجلته خارج التطبيق',
-                  icon: const RafiqiSvgIcon(RafiqiIcons.edit, size: 24),
-                  onTap: widget.onOpenManualLog,
-                ),
-                const SizedBox(height: 10),
-                _TasbeehActionCard(
-                  title: 'السبحة العائمة',
-                  description: 'استخدم عدادًا عائمًا فوق التطبيقات',
-                  icon: const RafiqiSvgIcon(RafiqiIcons.tasbeeh, size: 24),
-                  onTap: widget.onOpenSettings,
-                ),
-              ],
-            ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _stage(
+    TasbeehTheme theme,
+    Size size,
+    double safeTop,
+    double safeBottom,
+  ) {
+    final c = _motion;
+    final phrases = _livePhrases;
+    final index = phrases.indexWhere((p) => p.id == _liveState.selectedDhikrId);
+    final beads = _appearance.beadCount;
+    final t = c.revealTime;
+    final done = t != null;
+    final zoom = t == null ? 0.0 : RevealTimeline.zoom(t);
+    final sheet = c.sheet;
+    final show = c.stageOpacity;
+
+    // Extra height on tall phones is shared above and below the middle.
+    final shift = (size.height - 844) / 2;
+    final dx = (size.width - 390) / 2;
+    final sheetHeight = BeadStyleSheet.height + math.max(0, safeBottom - 34);
+
+    final counting =
+        (t == null ? 1.0 : RevealTimeline.uiOpacity(t)) * (1 - sheet) * show;
+    final number =
+        (t == null ? 1.0 : RevealTimeline.numberOpacity(t)) *
+        (1 - sheet) *
+        show;
+    final message = t == null ? 0.0 : RevealTimeline.message(t) * show;
+    final buttons = t == null ? 0.0 : RevealTimeline.buttons(t) * show;
+
+    // The arc rises above the sheet while choosing beads.
+    final arcY = Misbaha.lerp(
+      Misbaha.arcCenterY + shift,
+      size.height - sheetHeight + 88,
+      sheet,
+    );
+    final fullY = Misbaha.fullCenterY + shift;
+
+    final frame = c.solve(
+      count: beads,
+
+      zoom: zoom,
+      hang: c.hang,
+      reveal: t == null ? 0 : RevealTimeline.lowerHalf(t),
+      arcCenterY: arcY,
+      fullCenterY: fullY,
     );
 
-    return TasbeehFocusBehavior(
-      controller: widget.focusController,
-      active: _focusActive,
-      onExit: _exitFocusMode,
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        body: Stack(
-          fit: StackFit.expand,
+    final assets = _assets;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      key: const ValueKey('tasbeeh-counter-tap-area'),
+      onTapUp: (d) {
+        c.rippleAt = d.localPosition;
+        _count();
+      },
+      onHorizontalDragCancel: c.cancelDrag,
+      onHorizontalDragStart: (_) => c.dragStart(),
+      onHorizontalDragUpdate: (d) => c.dragUpdate(d.delta.dx),
+      onHorizontalDragEnd: (d) =>
+          c.dragEnd(_count, fling: (d.primaryVelocity ?? 0) < -250),
+      child: Semantics(
+        label: '${_liveState.selectedDhikrText}، ${_liveState.currentCount}',
+        child: Stack(
+          key: const ValueKey('tasbeeh-strand'),
+          clipBehavior: Clip.hardEdge,
           children: [
-            AnimatedBuilder(
-              animation: _chrome,
-              child: Directionality(
-                textDirection: TextDirection.rtl,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                  child: Column(
-                    children: [
-                      _CollapsingTasbeehChrome(
-                        sectionKey: const ValueKey('tasbeeh-top-chrome'),
-                        progress: _chrome,
-                        position: _topOut,
-                        opacity: _chromeFade,
-                        child: topChrome,
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _BackgroundPainter(
+                  theme: theme,
+                  from: c.previousStyle,
+                  to: c.style,
+                  blend: c.styleBlend,
+                  center: Misbaha.lerp(
+                    Misbaha.lerp(560 + shift, fullY - 8, zoom),
+                    arcY - 122,
+                    sheet,
+                  ),
+                ),
+              ),
+            ),
+            if (assets != null)
+              Positioned.fill(
+                child: Opacity(
+                  opacity: show,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      painter: MisbahaPainter(
+                        frame: frame,
+                        assets: assets,
+                        dark: theme.dark,
+                        style: c.style,
+                        previousStyle: c.previousStyle,
+                        styleBlend: c.styleBlend,
+                        sweep: t == null ? null : RevealTimeline.sweep(t),
+                        sweepStrength: t == null
+                            ? 0
+                            : RevealTimeline.sweepStrength(t),
+                        dx: dx,
                       ),
-                      Expanded(
-                        child: RepaintBoundary(
-                          child: _CounterHero(
-                            phrase: _liveState.selectedDhikrText,
-                            count: _liveState.currentCount,
-                            dailyTotal: _liveState.dailyTotal,
-                            target: target,
-                            isTaskMode: isTaskMode,
-                            focusProgress: _chrome,
-                            hintsOpacity: _chromeFade,
-                            onTap: widget.onIncrement,
-                            onResetSession: widget.onResetSession,
-                            onOpenDhikrSelector: () =>
-                                _showDhikrSelector(context),
+                    ),
+                  ),
+                ),
+              ),
+            if (c.ripple case final double p?)
+              Positioned(
+                left:
+                    (c.rippleAt ?? Offset(size.width / 2, 612 + shift)).dx - 35,
+                top:
+                    (c.rippleAt ?? Offset(size.width / 2, 612 + shift)).dy - 35,
+                child: IgnorePointer(
+                  child: Transform.scale(
+                    scale: .5 + 1.1 * p,
+                    child: Container(
+                      width: 70,
+                      height: 70,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: theme.text.withAlpha(
+                          (.16 * (1 - p) * 255).round(),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            // --- counting -----------------------------------------------------
+            _Fade(
+              opacity: counting,
+              top:
+                  112 +
+                  shift * .6 -
+                  18 * (t == null ? 0 : 1 - RevealTimeline.uiOpacity(t)),
+              child: DhikrWheel(
+                items: [for (final phrase in phrases) phrase.text],
+                index: index < 0 ? 0 : index,
+                onChanged: (i) {
+                  if (i != index && !_completed) {
+                    widget.onSelectDhikr(phrases[i]);
+                  }
+                },
+                theme: theme,
+              ),
+            ),
+            _Fade(
+              opacity: number,
+              top: 478 + shift,
+
+              child: Column(
+                children: [
+                  Transform.translate(
+                    offset: const Offset(
+                      0,
+                      10,
+                    ), // Keep the counter aligned within its line box.
+                    child: Transform.scale(
+                      scale: c.numberScale,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          '${_liveState.currentCount}',
+                          key: const ValueKey('tasbeeh-focus-count'),
+                          style: theme.number(
+                            124 + 28 * _chrome.value,
+                            spacing: -5,
                           ),
                         ),
                       ),
-                      _CollapsingTasbeehChrome(
-                        sectionKey: const ValueKey('tasbeeh-bottom-chrome'),
-                        progress: _chrome,
-                        position: _bottomOut,
-                        opacity: _chromeFade,
-                        child: bottomChrome,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  GestureDetector(
+                    key: const ValueKey('tasbeeh-goal'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.taskContext == null && !done
+                        ? _chooseGoal
+                        : null,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 10,
+                      ),
+                      child: Text(
+                        _goal == null
+                            ? 'بدون هدف · تحديد هدف'
+                            : _isLinkedPhrase
+                            ? 'هدف الورد $_goalProgress / $_goal'
+                            : 'من $_goal',
+                        style: theme.sans(15.5, color: theme.textSoft),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            _Fade(
+              opacity: counting * (1 - _chrome.value),
+              top: 668 + shift,
+              passThrough: true,
+              child: Text(
+                'انقر في أي مكان، أو اسحب الحبة',
+                textAlign: TextAlign.center,
+                style: theme.sans(13.5, color: theme.textFaint),
+              ),
+            ),
+            _Fade(
+              opacity: counting * (1 - _chrome.value),
+              bottom:
+                  math.max(42, safeBottom + 8) -
+                  18 * (t == null ? 0 : 1 - RevealTimeline.uiOpacity(t)),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 18),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _RoundButton(
+                      theme,
+                      TasbeehGlyph.reset,
+                      'ابدأ من الأول',
+                      widget.onResetSession,
+                      size: 54,
+                    ),
+                    _StyleButton(theme, c.style, _openStyles),
+                    _RoundButton(
+                      theme,
+                      TasbeehGlyph.vibration,
+                      'الاهتزاز',
+                      () => widget.onHapticChanged(!_liveHaptic),
+                      size: 54,
+                      active: _liveHaptic,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+
+            // --- completion ------------------------------------------------------
+            if (done)
+              _Fade(
+                opacity: message,
+                top: fullY - 74 + 14 * (1 - message),
+                passThrough: true,
+                child: Column(
+                  children: [
+                    Text('تقبّل الله منك', style: theme.serif(34)),
+                    const SizedBox(height: 6),
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: '$_goal',
+                            style: theme.number(15.5, color: theme.textSoft),
+                          ),
+                          const TextSpan(text: ' مرة'),
+                        ],
+                      ),
+                      style: theme.sans(
+                        15.5,
+                        color: theme.textSoft,
+                        height: 1.7,
+                      ),
+                    ),
+                    Text(
+                      _liveState.selectedDhikrText,
+                      style: theme.devotional(
+                        _liveState.selectedDhikrText,
+                        15.5,
+                        color: theme.textSoft,
+                        height: 1.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (done)
+              _Fade(
+                opacity: buttons,
+                bottom: math.max(42, safeBottom + 8) - 20 * (1 - buttons),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Column(
+                    children: [
+                      TasbeehButton(
+                        key: const ValueKey('tasbeeh-completion-next'),
+                        theme: theme,
+                        label: 'الذكر التالي',
+                        onTap: () =>
+                            c.startAgain(whenHidden: () => _selectRelative(1)),
+                      ),
+                      const SizedBox(height: 4),
+                      Semantics(
+                        button: true,
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          key: const ValueKey('tasbeeh-completion-again'),
+                          onTap: () => c.startAgain(whenHidden: _again),
+                          child: SizedBox(
+                            height: 46,
+                            child: Center(
+                              child: Text(
+                                'مرة أخرى',
+                                style: theme.sans(
+                                  15,
+                                  bold: true,
+                                  color: theme.textSoft,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                   ),
                 ),
               ),
-              builder: (context, child) {
-                final t = Curves.easeInOutCubic.transform(_chrome.value);
-                return Padding(
-                  padding: EdgeInsets.only(top: topInset * (1 - t)),
-                  child: child,
-                );
-              },
+
+            // --- top bar -----------------------------------------------------------
+            Positioned(
+              top: math.max(52, safeTop + 6),
+              left: 18,
+              right: 18,
+              child: _collapsing(
+                'tasbeeh-top-chrome',
+                SizedBox(
+                  height: 44,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Opacity(
+                        opacity: sheet,
+                        child: Text('شكل السبحة', style: theme.serif(20)),
+                      ),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _RoundButton(
+                            theme,
+                            TasbeehGlyph.back,
+                            'رجوع',
+                            _back,
+                            stroke: 2,
+                            icon: 19,
+                          ),
+                          const Spacer(),
+                          if (sheet == 0 && !done)
+                            IconButton(
+                              tooltip: 'وضع التركيز',
+                              color: theme.text,
+                              onPressed: _openFocusMode,
+                              icon: const Icon(Icons.spa_outlined, size: 20),
+                            ),
+                          if (sheet == 0)
+                            IconButton(
+                              tooltip: 'المزيد',
+                              color: theme.text,
+                              onPressed: _more,
+                              icon: const Icon(Icons.more_horiz),
+                            ),
+                          Opacity(
+                            opacity: 1 - sheet,
+                            child: IgnorePointer(
+                              ignoring: sheet > .5,
+                              child: _RoundButton(
+                                theme,
+                                TasbeehGlyph.chart,
+                                'الإحصائيات',
+                                widget.onOpenStatistics,
+                                icon: 19,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
+
+            // --- sheet ---------------------------------------------------------------
+            if (sheet > 0 && !done)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: -(sheetHeight + 40) * (1 - sheet),
+                height: sheetHeight,
+                child: GestureDetector(
+                  onTap: () {}, // taps on the sheet never count
+                  child: BeadStyleSheet(
+                    theme: theme,
+                    style: c.style,
+                    target: _draftTarget,
+                    onStyle: c.previewStyle,
+                    onTarget: (n) => setState(() => _draftTarget = n),
+                    onSave: _saveStyle,
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -338,7 +908,7 @@ class _TasbeehHomeScreenState extends State<TasbeehHomeScreen>
                 Text(
                   'اختر الذكر للتسبيح',
                   style: Theme.of(sheetContext).textTheme.titleLarge?.copyWith(
-                    fontFamily: AppFonts.display,
+                    fontFamily: AppFonts.primary,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -364,7 +934,7 @@ class _TasbeehHomeScreenState extends State<TasbeehHomeScreen>
                             title: Text(
                               phrase.text,
                               style: TextStyle(
-                                fontFamily: AppFonts.display,
+                                fontFamily: AppFonts.primary,
                                 fontSize: 17,
                                 fontWeight:
                                     phrase.id == _liveState.selectedDhikrId
@@ -449,447 +1019,5 @@ class _TasbeehHomeScreenState extends State<TasbeehHomeScreen>
     );
     controller.dispose();
     if (text != null && text.isNotEmpty) await widget.onAddCustomPhrase(text);
-  }
-}
-
-class _CollapsingTasbeehChrome extends StatelessWidget {
-  const _CollapsingTasbeehChrome({
-    required this.sectionKey,
-    required this.progress,
-    required this.position,
-    required this.opacity,
-    required this.child,
-  });
-
-  final Key sectionKey;
-  final Animation<double> progress;
-  final Animation<Offset> position;
-  final Animation<double> opacity;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: progress,
-      child: child,
-      builder: (context, child) {
-        final t = Curves.easeInOutCubic.transform(
-          progress.value.clamp(0.0, 1.0),
-        );
-        return ClipRect(
-          child: Align(
-            key: sectionKey,
-            heightFactor: 1 - t,
-            child: SlideTransition(
-              position: position,
-              child: FadeTransition(
-                opacity: opacity,
-                child: IgnorePointer(
-                  ignoring: progress.value > .02,
-                  child: child,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _TasbeehHeader extends StatelessWidget {
-  const _TasbeehHeader({
-    required this.isTaskMode,
-    required this.onBack,
-    required this.onOpenStatistics,
-    required this.onOpenFocusMode,
-    required this.hapticEnabled,
-    required this.onHapticChanged,
-  });
-
-  final bool isTaskMode;
-  final VoidCallback? onBack;
-  final VoidCallback onOpenStatistics;
-  final VoidCallback onOpenFocusMode;
-  final bool hapticEnabled;
-  final ValueChanged<bool> onHapticChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-
-    return SizedBox(
-      height: 56,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          IgnorePointer(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 92),
-              child: Text(
-                isTaskMode ? 'ورد التسبيح' : 'التسبيح',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontFamily: AppFonts.display,
-                  color: colors.textPrimary,
-                  fontSize: isTaskMode ? 24 : 28,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              if (isTaskMode)
-                IconButton(
-                  onPressed: onBack ?? () => Navigator.maybePop(context),
-                  tooltip: 'رجوع',
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  color: colors.textPrimary,
-                )
-              else
-                _FocusModeChip(onTap: onOpenFocusMode),
-              const Spacer(),
-              _HeaderIconButton(
-                tooltip: 'الاهتزاز',
-                selected: hapticEnabled,
-                onTap: () => onHapticChanged(!hapticEnabled),
-                semanticToggled: hapticEnabled,
-                child: RafiqiSvgIcon(
-                  RafiqiIcons.vibration,
-                  size: 20,
-                  color: hapticEnabled ? colors.primary : colors.textSecondary,
-                ),
-              ),
-              if (!isTaskMode) ...[
-                const SizedBox(width: 6),
-                _HeaderIconButton(
-                  tooltip: 'الإحصائيات',
-                  onTap: onOpenStatistics,
-                  child: Icon(
-                    Icons.bar_chart_rounded,
-                    color: colors.primary,
-                    size: 20,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FocusModeChip extends StatelessWidget {
-  const _FocusModeChip({required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-
-    return Semantics(
-      button: true,
-      label: 'وضع التركيز',
-      child: Material(
-        color: colors.primaryContainer.withValues(alpha: dark ? .72 : .95),
-        borderRadius: BorderRadius.circular(28),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(28),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 6, 12, 6),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    'وضع التركيز',
-                    style: TextStyle(
-                      color: colors.primary,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 28,
-                    height: 28,
-                    decoration: BoxDecoration(
-                      color: colors.primary,
-                      shape: BoxShape.circle,
-                    ),
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.spa_rounded,
-                      size: 16,
-                      color: colors.onPrimary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HeaderIconButton extends StatelessWidget {
-  const _HeaderIconButton({
-    required this.tooltip,
-    required this.onTap,
-    required this.child,
-    this.selected = false,
-    this.semanticToggled,
-  });
-
-  final String tooltip;
-  final VoidCallback onTap;
-  final Widget child;
-  final bool selected;
-  final bool? semanticToggled;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    return Semantics(
-      toggled: semanticToggled,
-      button: true,
-      label: tooltip,
-      child: Tooltip(
-        message: tooltip,
-        child: Material(
-          color: colors.surfaceElevated.withValues(alpha: selected ? .92 : .7),
-          shape: const CircleBorder(),
-          child: InkWell(
-            onTap: onTap,
-            customBorder: const CircleBorder(),
-            child: Container(
-              width: 44,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: selected
-                      ? colors.primary.withValues(alpha: .35)
-                      : colors.border.withValues(alpha: .7),
-                ),
-              ),
-              child: IconTheme(
-                data: IconThemeData(
-                  color: selected ? colors.primary : colors.textSecondary,
-                  size: 20,
-                ),
-                child: child,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TasbeehTextAction extends StatelessWidget {
-  const _TasbeehTextAction({
-    required this.title,
-    required this.icon,
-    required this.onTap,
-  });
-
-  final String title;
-  final Widget icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final color = colors.textPrimary;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                IconTheme(
-                  data: IconThemeData(color: color, size: 20),
-                  child: icon,
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: color,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TasbeehActionCard extends StatelessWidget {
-  const _TasbeehActionCard({
-    required this.title,
-    required this.description,
-    required this.icon,
-    required this.onTap,
-  });
-
-  final String title;
-  final String description;
-  final Widget icon;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final background = colors.surfaceElevated.withValues(
-      alpha: dark ? .72 : .92,
-    );
-
-    return Semantics(
-      button: true,
-      label: '$title، $description',
-      child: Material(
-        color: background,
-        elevation: dark ? 0 : 1,
-        shadowColor: colors.primary.withValues(alpha: .1),
-        borderRadius: BorderRadius.circular(20),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(20),
-          child: Container(
-            width: double.infinity,
-            constraints: const BoxConstraints(minHeight: 72),
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: colors.border.withValues(alpha: .55)),
-            ),
-            child: Row(
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: colors.primaryContainer.withValues(
-                      alpha: dark ? .38 : .62,
-                    ),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: IconTheme(
-                    data: IconThemeData(color: colors.primary, size: 24),
-                    child: icon,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textPrimary,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          height: 1.3,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        description,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: colors.textSecondary,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          height: 1.35,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LinkedTaskProgress extends StatelessWidget {
-  const _LinkedTaskProgress({
-    required this.phrase,
-    required this.progress,
-    required this.target,
-  });
-  final String phrase;
-  final int progress;
-  final int target;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final capped = progress.clamp(0, target).toInt();
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              phrase,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: colors.textPrimary,
-                fontFamily: AppFonts.display,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ),
-          Text(
-            'هدف الورد  ${ArabicNumerals.integer(capped)} / ${ArabicNumerals.integer(target)}',
-            style: TextStyle(
-              color: colors.primary,
-              fontWeight: FontWeight.w700,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }

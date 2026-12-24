@@ -61,10 +61,9 @@ class RadioExploreScreen extends StatelessWidget {
               child: SizedBox(
                 height: 150,
                 child: _AllStationsCover(
-                count: repository.eligibleStationCount,
-                tokens: tokens,
-                  onTap: () =>
-                      _push(context, RadioSearchScreen(scope: scope)),
+                  count: repository.eligibleStationCount,
+                  tokens: tokens,
+                  onTap: () => _push(context, RadioSearchScreen(scope: scope)),
                 ),
               ),
             ),
@@ -103,8 +102,10 @@ class RadioExploreScreen extends StatelessWidget {
                 crossAxisCount: 2,
                 mainAxisExtent:
                     158 +
-                    (MediaQuery.textScalerOf(context).scale(20) - 20)
-                            .clamp(0.0, 20.0) *
+                    (MediaQuery.textScalerOf(context).scale(20) - 20).clamp(
+                          0.0,
+                          20.0,
+                        ) *
                         1.6,
                 crossAxisSpacing: 12,
                 mainAxisSpacing: 12,
@@ -217,7 +218,7 @@ class _AllStationsCover extends StatelessWidget {
                         const Text(
                           'كل الإذاعات',
                           style: TextStyle(
-                            fontFamily: AppFonts.display,
+                            fontFamily: AppFonts.primary,
                             color: Color(0xFFF6F1E0),
                             fontSize: 30,
                             height: 1.2,
@@ -229,9 +230,9 @@ class _AllStationsCover extends StatelessWidget {
                           '$count إذاعة في الفهرس المحلي',
                           style: TextStyle(
                             fontFamily: AppFonts.ui,
-                            color: const Color(0xFFF6F1E0).withValues(
-                              alpha: .82,
-                            ),
+                            color: const Color(
+                              0xFFF6F1E0,
+                            ).withValues(alpha: .82),
                             fontSize: 13,
                           ),
                         ),

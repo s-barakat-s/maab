@@ -103,7 +103,7 @@ class RadioLibraryEmptyState extends StatelessWidget {
               title,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontFamily: AppFonts.display,
+                fontFamily: AppFonts.primary,
                 fontSize: 23,
                 height: 1.2,
                 fontWeight: FontWeight.w700,
@@ -176,11 +176,7 @@ class RadioPinnedChip extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.push_pin_rounded,
-            size: 12,
-            color: tokens.brassHighlight,
-          ),
+          Icon(Icons.push_pin_rounded, size: 12, color: tokens.brassHighlight),
           const SizedBox(width: 4),
           Text(
             'مثبتة في المحطات المحفوظة',

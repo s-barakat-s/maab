@@ -48,9 +48,7 @@ class RadioReciterCard extends StatelessWidget {
           child: Container(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(20),
-              border: Border.all(
-                color: tokens.brass.withValues(alpha: .38),
-              ),
+              border: Border.all(color: tokens.brass.withValues(alpha: .38)),
             ),
             padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
             child: Row(
@@ -78,7 +76,7 @@ class RadioReciterCard extends StatelessWidget {
                   child: Text(
                     _monogram,
                     style: TextStyle(
-                      fontFamily: AppFonts.display,
+                      fontFamily: AppFonts.primary,
                       color: tokens.brassHighlight,
                       fontSize: 26,
                       height: 1.2,

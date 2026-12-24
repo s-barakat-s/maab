@@ -1,7 +1,135 @@
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/translation/quran_translation_controller.dart';
 import 'package:tasbeh/features/quran/domain/translations/quran_translation.dart';
+import 'package:tasbeh/features/quran/domain/translations/quran_translation_catalog.dart';
+
+const quranTranslationSelectionKey = 'quran.translation.selected_key';
+
+QuranTranslationController _translationController(
+  QuranTranslationController english,
+  QuranTranslationPackageSpec spec,
+) => QuranTranslationController(
+  spec: spec,
+  store: english.store,
+  downloader: english.downloader,
+);
+
+/// Restores the saved installed translation, then tries English and the
+/// remaining installed choices. An empty library opens with the English
+/// controller so the screen can still offer its download picker.
+Future<QuranTranslationController> restoreQuranTranslation(
+  QuranTranslationController english, {
+  Iterable<QuranTranslationPackageSpec>? catalog,
+}) async {
+  final prefs = await SharedPreferences.getInstance();
+  final specs = catalog ?? additionalQuranTranslations;
+  final savedKey = prefs.getString(quranTranslationSelectionKey);
+  final ordered = {
+    for (final spec in specs)
+      if (spec.key == savedKey) spec.key: spec,
+    english.spec.key: english.spec,
+    for (final spec in specs)
+      if (spec.key != savedKey && spec.key != english.spec.key) spec.key: spec,
+  };
+  for (final spec in ordered.values) {
+    final controller = spec.key == english.spec.key
+        ? english
+        : _translationController(english, spec);
+    var keep = false;
+    try {
+      await controller.initialize();
+      if (controller.isInstalled) {
+        if (savedKey != spec.key) {
+          await prefs.setString(quranTranslationSelectionKey, spec.key);
+        }
+        keep = true;
+        return controller;
+      }
+    } finally {
+      if (!keep && controller != english) await controller.close();
+    }
+  }
+  return english;
+}
+
+/// The caller owns the returned controller unless it supplied that controller.
+Future<QuranTranslationController?> chooseQuranTranslation(
+  BuildContext context,
+  QuranTranslationController english, {
+  QuranTranslationController? active,
+}) async {
+  final controllers = [
+    english,
+    for (final spec in additionalQuranTranslations)
+      if (active != null && active.spec.key == spec.key)
+        active
+      else
+        _translationController(english, spec),
+  ];
+  QuranTranslationController? retained;
+  try {
+    final prefs = await SharedPreferences.getInstance();
+    await Future.wait(controllers.map((controller) => controller.initialize()));
+    if (!context.mounted) return null;
+    final selected = await showModalBottomSheet<QuranTranslationController>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          children: [
+            Text(
+              'اختيار الترجمة',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            for (final controller in controllers)
+              ListTile(
+                selected:
+                    controller.spec.key ==
+                    (active?.spec.key ??
+                        prefs.getString(quranTranslationSelectionKey) ??
+                        english.spec.key),
+                title: Text(controller.spec.displayLanguage),
+                subtitle: Text(
+                  '${controller.spec.publisher} · ${_formatBytes(controller.spec.downloadSizeBytes)}',
+                ),
+                trailing: Icon(
+                  controller.isInstalled
+                      ? Icons.offline_pin_outlined
+                      : Icons.download_outlined,
+                  semanticLabel: controller.isInstalled
+                      ? 'منزّل · يعمل دون إنترنت'
+                      : 'متاح للتنزيل',
+                ),
+                onTap: () => Navigator.of(context).pop(controller),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (selected == null || !context.mounted) return null;
+    if (!await showQuranTranslationDownloadSheet(context, selected)) {
+      return null;
+    }
+    await prefs.setString(quranTranslationSelectionKey, selected.spec.key);
+    retained = selected;
+    return retained;
+  } finally {
+    await Future.wait([
+      for (final controller in controllers)
+        if (controller != english &&
+            controller != active &&
+            controller != retained)
+          controller.close(),
+    ]);
+  }
+}
 
 Future<bool> showQuranTranslationDownloadSheet(
   BuildContext context,
@@ -56,7 +184,7 @@ final class _QuranTranslationDownloadSheetState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                'تنزيل الترجمة الإنجليزية',
+                'تنزيل ${controller.spec.displayLabel}',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   fontFamily: AppFonts.thmanyahSans,
@@ -65,7 +193,7 @@ final class _QuranTranslationDownloadSheetState
               ),
               const SizedBox(height: 12),
               Text(
-                'ترجمة مركز رواد الترجمة عبر QuranEnc. '
+                '${controller.spec.attributionPublisher} عبر ${controller.spec.sourceName}. '
                 'سيتم تنزيل ${_formatBytes(controller.spec.downloadSizeBytes)} '
                 'مرة واحدة وحفظها داخل التطبيق للاستخدام دون إنترنت.',
                 textAlign: TextAlign.center,
@@ -94,7 +222,7 @@ final class _QuranTranslationDownloadSheetState
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'الترجمة الإنجليزية',
+                              controller.spec.displayLabel,
                               style: Theme.of(context).textTheme.titleSmall
                                   ?.copyWith(
                                     fontFamily: AppFonts.thmanyahSans,
@@ -104,7 +232,7 @@ final class _QuranTranslationDownloadSheetState
                             ),
                             const SizedBox(height: 4),
                             Text(
-                              'مركز رواد الترجمة · QuranEnc · تعمل دون إنترنت بعد التنزيل',
+                              '${controller.spec.attributionPublisher} · ${controller.spec.sourceName} · تعمل دون إنترنت بعد التنزيل',
                               style: Theme.of(context).textTheme.bodySmall
                                   ?.copyWith(
                                     height: 1.5,
@@ -135,6 +263,15 @@ final class _QuranTranslationDownloadSheetState
                       textAlign: TextAlign.center,
                     ),
                   ],
+                ),
+                QuranTranslationPackageStatus.verifying => const Center(
+                  child: Text('جارٍ التحقق…'),
+                ),
+                QuranTranslationPackageStatus.preparing => const Center(
+                  child: Text('جارٍ التجهيز…'),
+                ),
+                QuranTranslationPackageStatus.installing => const Center(
+                  child: Text('جارٍ التثبيت…'),
                 ),
                 QuranTranslationPackageStatus.failed => Column(
                   children: [
@@ -167,8 +304,12 @@ final class _QuranTranslationDownloadSheetState
               const SizedBox(height: 10),
               TextButton(
                 onPressed:
-                    controller.status ==
-                        QuranTranslationPackageStatus.downloading
+                    {
+                      QuranTranslationPackageStatus.downloading,
+                      QuranTranslationPackageStatus.verifying,
+                      QuranTranslationPackageStatus.preparing,
+                      QuranTranslationPackageStatus.installing,
+                    }.contains(controller.status)
                     ? null
                     : () => Navigator.of(context).pop(false),
                 child: const Text('ليس الآن'),

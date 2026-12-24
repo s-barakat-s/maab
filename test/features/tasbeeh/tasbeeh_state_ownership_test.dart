@@ -116,7 +116,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // The route subscribed to the authority: the visible count advanced.
-    expect(find.text('١'), findsWidgets);
+    expect(find.text('1'), findsWidgets);
     expect(TasbeehAppScope.controller.state.currentCount, 1);
   });
 
@@ -139,7 +139,7 @@ void main() {
     // Switching phrase restores that phrase's own session count (0), and the
     // route reflects the change live.
     expect(TasbeehAppScope.controller.state.currentCount, 0);
-    expect(find.text('٠'), findsWidgets);
+    expect(find.text('0'), findsWidgets);
 
     // Previous phrase session is preserved, not reset.
     await TasbeehAppScope.controller.selectDhikr(
@@ -220,7 +220,7 @@ void main() {
     await pumpPhone(tester, ordinaryScreen());
     await tester.pumpAndSettle();
     expect(TasbeehAppScope.controller.state.currentCount, 1);
-    expect(find.text('١'), findsWidgets);
+    expect(find.text('1'), findsWidgets);
   });
 
   testWidgets('one increment is recorded exactly once across route changes', (
@@ -283,7 +283,7 @@ void main() {
     await pumpPhone(tester, ordinaryScreen());
     await tester.pumpAndSettle();
     expect(TasbeehAppScope.controller.state.currentCount, 0);
-    expect(find.text('٠'), findsWidgets);
+    expect(find.text('0'), findsWidgets);
   });
 
   testWidgets('repeated initialization never replaces state with stale data', (

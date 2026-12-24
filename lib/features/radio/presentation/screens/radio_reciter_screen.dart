@@ -105,96 +105,96 @@ class _ReciterHero extends StatelessWidget {
       child: SizedBox(
         height: 176,
         child: RadioCategoryArtwork(
-        category: RadioCategory.reciters,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
-          child: Row(
-            children: [
-              Container(
-                width: 84,
-                height: 104,
-                decoration: BoxDecoration(
-                  color: const Color(0x2E000000),
-                  borderRadius: const BorderRadius.only(
-                    topLeft: Radius.circular(42),
-                    topRight: Radius.circular(42),
-                    bottomLeft: Radius.circular(14),
-                    bottomRight: Radius.circular(14),
+          category: RadioCategory.reciters,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
+            child: Row(
+              children: [
+                Container(
+                  width: 84,
+                  height: 104,
+                  decoration: BoxDecoration(
+                    color: const Color(0x2E000000),
+                    borderRadius: const BorderRadius.only(
+                      topLeft: Radius.circular(42),
+                      topRight: Radius.circular(42),
+                      bottomLeft: Radius.circular(14),
+                      bottomRight: Radius.circular(14),
+                    ),
+                    border: Border.all(
+                      color: tokens.brassHighlight.withValues(alpha: .75),
+                      width: 1.3,
+                    ),
                   ),
-                  border: Border.all(
-                    color: tokens.brassHighlight.withValues(alpha: .75),
-                    width: 1.3,
+                  alignment: Alignment.center,
+                  child: Text(
+                    _monogram,
+                    style: TextStyle(
+                      fontFamily: AppFonts.primary,
+                      color: tokens.brassHighlight,
+                      fontSize: 44,
+                      height: 1.2,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
-                alignment: Alignment.center,
-                child: Text(
-                  _monogram,
-                  style: TextStyle(
-                    fontFamily: AppFonts.display,
-                    color: tokens.brassHighlight,
-                    fontSize: 44,
-                    height: 1.2,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 18),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'قارئ',
-                      style: TextStyle(
-                        fontFamily: AppFonts.ui,
-                        color: tokens.brassHighlight,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: .4,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: AppFonts.display,
-                        color: Color(0xFFF6F1E0),
-                        fontSize: 25,
-                        height: 1.3,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      '$count رواية وتلاوة موثقة',
-                      style: TextStyle(
-                        fontFamily: AppFonts.ui,
-                        color: const Color(0xFFF6F1E0).withValues(alpha: .85),
-                        fontSize: 13,
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    FilledButton.icon(
-                      onPressed: onPlay,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: tokens.ivoryKey,
-                        foregroundColor: tokens.keyText,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          side: BorderSide(color: tokens.brass),
+                const SizedBox(width: 18),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'قارئ',
+                        style: TextStyle(
+                          fontFamily: AppFonts.ui,
+                          color: tokens.brassHighlight,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: .4,
                         ),
                       ),
-                      icon: const Icon(Icons.play_arrow_rounded),
-                      label: const Text('تشغيل الأولى'),
-                    ),
-                  ],
+                      const SizedBox(height: 5),
+                      Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: AppFonts.primary,
+                          color: Color(0xFFF6F1E0),
+                          fontSize: 25,
+                          height: 1.3,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Text(
+                        '$count رواية وتلاوة موثقة',
+                        style: TextStyle(
+                          fontFamily: AppFonts.ui,
+                          color: const Color(0xFFF6F1E0).withValues(alpha: .85),
+                          fontSize: 13,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton.icon(
+                        onPressed: onPlay,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: tokens.ivoryKey,
+                          foregroundColor: tokens.keyText,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(color: tokens.brass),
+                          ),
+                        ),
+                        icon: const Icon(Icons.play_arrow_rounded),
+                        label: const Text('تشغيل الأولى'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
         ),
       ),
     );

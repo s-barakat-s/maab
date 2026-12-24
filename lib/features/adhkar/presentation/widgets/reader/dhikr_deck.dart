@@ -1,5 +1,7 @@
 part of '../../screens/wird_reader_screen.dart';
 
+// Retained as the existing deck implementation for the later asset phase.
+// ignore: unused_element
 class _ReaderDeck extends StatelessWidget {
   const _ReaderDeck({
     required this.categoryId,

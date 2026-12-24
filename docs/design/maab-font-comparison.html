@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>مَآب | مقارنة الخطوط</title>
+  <style>
+    @font-face{font-family:MaabIBM;src:url('../../assets/fonts/IBM_Plex_Sans_Arabic/IBMPlexSansArabic-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+    @font-face{font-family:MaabIBM;src:url('../../assets/fonts/IBM_Plex_Sans_Arabic/IBMPlexSansArabic-Medium.ttf') format('truetype');font-weight:500;font-display:swap}
+    @font-face{font-family:MaabIBM;src:url('../../assets/fonts/IBM_Plex_Sans_Arabic/IBMPlexSansArabic-Bold.ttf') format('truetype');font-weight:700;font-display:swap}
+    @font-face{font-family:MaabThmanyahSans;src:url('../../assets/fonts/thmanyah/sans/thmanyahsans-Regular.otf') format('opentype');font-weight:400;font-display:swap}
+    @font-face{font-family:MaabThmanyahSans;src:url('../../assets/fonts/thmanyah/sans/thmanyahsans-Medium.otf') format('opentype');font-weight:500;font-display:swap}
+    @font-face{font-family:MaabThmanyahSans;src:url('../../assets/fonts/thmanyah/sans/thmanyahsans-Bold.otf') format('opentype');font-weight:700;font-display:swap}
+    @font-face{font-family:MaabAref;src:url('../../assets/fonts/Aref_Ruqaa/ArefRuqaa-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+    @font-face{font-family:MaabAref;src:url('../../assets/fonts/Aref_Ruqaa/ArefRuqaa-Bold.ttf') format('truetype');font-weight:700;font-display:swap}
+    @font-face{font-family:MaabAmiri;src:url('../../assets/fonts/Amiri/Amiri-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+    @font-face{font-family:MaabAmiri;src:url('../../assets/fonts/Amiri/Amiri-Bold.ttf') format('truetype');font-weight:700;font-display:swap}
+    @font-face{font-family:MaabSerifDisplay;src:url('../../assets/fonts/thmanyah/serif_display/thmanyahserifdisplay-Regular.otf') format('opentype');font-weight:400;font-display:swap}
+    @font-face{font-family:MaabSerifDisplay;src:url('../../assets/fonts/thmanyah/serif_display/thmanyahserifdisplay-Medium.otf') format('opentype');font-weight:500;font-display:swap}
+    @font-face{font-family:MaabSerifDisplay;src:url('../../assets/fonts/thmanyah/serif_display/thmanyahserifdisplay-Bold.otf') format('opentype');font-weight:700;font-display:swap}
+    @font-face{font-family:MaabSerifText;src:url('../../assets/fonts/thmanyah/serif_text/thmanyahseriftext-Regular.otf') format('opentype');font-weight:400;font-display:swap}
+    @font-face{font-family:MaabSerifText;src:url('../../assets/fonts/thmanyah/serif_text/thmanyahseriftext-Medium.otf') format('opentype');font-weight:500;font-display:swap}
+    @font-face{font-family:MaabSerifText;src:url('../../assets/fonts/thmanyah/serif_text/thmanyahseriftext-Bold.otf') format('opentype');font-weight:700;font-display:swap}
+    @font-face{font-family:MaabOutfit;src:url('../../assets/fonts/Outfit/static/Outfit-Regular.ttf') format('truetype');font-weight:400;font-display:swap}
+    @font-face{font-family:MaabOutfit;src:url('../../assets/fonts/Outfit/static/Outfit-Medium.ttf') format('truetype');font-weight:500;font-display:swap}
+    @font-face{font-family:MaabOutfit;src:url('../../assets/fonts/Outfit/static/Outfit-Bold.ttf') format('truetype');font-weight:700;font-display:swap}
+    @font-face{font-family:MaabSurah;src:url('../../assets/fonts/QpcSurahName/surah-name-v4.ttf') format('truetype');font-weight:400;font-display:swap}
+    :root{--ink:#20352d;--muted:#68796e;--green:#225d47;--line:#d8e1d3;--canvas:#f4f3e5;--paper:#fffefa;--soft:#edf2e8}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--canvas);color:var(--ink);font-family:MaabIBM,sans-serif;font-weight:400}button{font:inherit}header{padding:44px max(24px,calc((100vw - 1500px)/2));background:linear-gradient(125deg,#123c34,#225d47 65%,#49745b);color:#f6f5e8;border-bottom:5px solid #a3b18a}header .eyebrow{font-size:13px;letter-spacing:.13em;color:#cbdcc7}h1{font-family:MaabAref,serif;font-size:clamp(42px,5vw,72px);font-weight:700;margin:10px 0 4px}header p{max-width:880px;line-height:1.9;margin:0;color:#e0ecda}.page{max-width:1536px;margin:auto;padding:28px 24px 72px}.intro{display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-bottom:25px}.intro p{max-width:790px;color:var(--muted);line-height:1.9;margin:0}.legend{display:flex;gap:8px;flex-wrap:wrap}.legend span,.chip{background:#e4ecdc;color:var(--green);border:1px solid #c7d9be;border-radius:100px;padding:7px 13px;font-size:12px;font-weight:500}.section-head{display:flex;align-items:end;justify-content:space-between;gap:12px;margin:32px 0 16px}.section-head h2{font-size:26px;margin:0}.section-head p{margin:0;color:var(--muted);font-size:13px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;align-items:start}.card,.special{min-width:0;background:var(--paper);border:1px solid var(--line);border-radius:21px;box-shadow:0 10px 28px #123c3410;overflow:hidden}.card-head{padding:19px 22px 18px;background:linear-gradient(90deg,#f2f5ec,#fffefa);border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:start;gap:12px}.index{display:inline-grid;place-items:center;width:33px;height:33px;border-radius:10px;color:#fff;background:var(--green);font:600 13px MaabOutfit,sans-serif;flex:none}.name-block{flex:1}.name-block h3{margin:0;font-size:21px;line-height:1.4}.latin{direction:ltr;text-align:right;color:var(--muted);font:500 12px MaabOutfit,sans-serif;margin-top:3px}.card-body{padding:18px 22px 23px}.sample-group+.sample-group{border-top:1px solid var(--line);margin-top:17px;padding-top:17px}.label{font-size:11px;font-weight:700;color:var(--green);letter-spacing:.03em;margin-bottom:9px}.spec-row{display:grid;grid-template-columns:86px minmax(0,1fr);align-items:baseline;gap:12px;padding:7px 0;border-bottom:1px dashed #e6e9df}.spec-row:last-child{border:0}.spec-row small{font:500 11px MaabOutfit,sans-serif;color:var(--muted);direction:ltr;text-align:left}.specimen{font-family:var(--sample);font-weight:var(--weight,400);line-height:1.65;overflow-wrap:anywhere}.size-row{display:grid;grid-template-columns:37px minmax(0,1fr);gap:12px;align-items:baseline;padding:3px 0}.size-row small{font:500 11px MaabOutfit,sans-serif;color:var(--muted);direction:ltr;text-align:left}.usage{display:grid;grid-template-columns:1fr 1fr;gap:10px}.usage-panel{border:1px solid var(--line);border-radius:13px;padding:12px 14px;background:#fbfcf7;min-width:0}.usage-panel.wide{grid-column:1/-1}.usage-panel .label{margin-bottom:5px}.usage-panel .specimen{margin:0}.demo-button{display:inline-block;background:var(--green);color:#fff;padding:9px 20px;border-radius:11px;font-size:16px;line-height:1.4}.numbers{direction:ltr;text-align:right;font-variant-numeric:tabular-nums}.note{font-size:11px;color:var(--muted);line-height:1.7;margin-top:10px}.special{padding:22px}.special-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.special h3{font-size:20px;margin:0 0 5px}.special>p{color:var(--muted);line-height:1.8;margin:0 0 19px}.time-card{background:var(--soft);border:1px solid var(--line);border-radius:15px;padding:16px}.time-card strong{display:block;font:700 clamp(32px,4vw,52px) MaabOutfit,sans-serif;direction:ltr;text-align:right;color:var(--green)}.time-card small{display:block;color:var(--muted);margin-top:3px}.surah-examples{display:flex;gap:12px;flex-wrap:wrap}.surah-item{min-width:180px;flex:1;border:1px solid var(--line);border-radius:14px;padding:14px;background:#f8faf4;text-align:center}.surah-glyph{font-family:MaabSurah;font-size:43px;line-height:1.6;color:var(--green);white-space:nowrap;direction:rtl}.surah-item small{display:block;color:var(--muted)}footer{margin-top:30px;color:var(--muted);font-size:12px;line-height:1.8}@media(max-width:900px){.grid,.special-grid{grid-template-columns:1fr}.section-head{align-items:start;flex-direction:column}}@media(max-width:540px){header{padding:32px 20px}.page{padding:20px 12px 50px}.card-head,.card-body,.special{padding:17px}.usage{grid-template-columns:1fr}.usage-panel.wide{grid-column:auto}.spec-row{grid-template-columns:69px minmax(0,1fr)}.surah-glyph{font-size:35px}}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="eyebrow">مكتبة التصميم / دراسة الخطوط</div>
+    <h1>كيف يبدو صوت مَآب مكتوبًا؟</h1>
+    <p>مقارنة جنبًا إلى جنب باستخدام ملفات الخطوط الأصلية من المشروع. النصوص والمقاسات موحّدة في جميع البطاقات؛ التغيّر الوحيد هو عائلة الخط ووزنه.</p>
+  </header>
+  <main class="page">
+    <div class="intro"><p>قارن شكل الحروف في النص المتصل، والتشكيل، والعناوين، والأزرار والأرقام. المقاسات المعروضة فعلية بالبكسل، والوزن المتوسط يظهر فقط حين يتوفر ملف له.</p><div class="legend"><span>٦ عائلات عربية</span><span>٥ مقاسات</span><span>ملفات محلية فقط</span></div></div>
+    <div class="section-head"><h2>الخطوط العربية</h2><p>Regular 400 · Medium 500 · Bold 700</p></div>
+    <section class="grid" id="font-grid" aria-label="مقارنة الخطوط العربية"></section>
+    <div class="section-head"><h2>الأرقام والأوقات · Outfit</h2><p>قسم مستقل للقراءة الرقمية</p></div>
+    <section class="special" aria-label="مقارنة Outfit"><h3>Outfit</h3><p>نفس ملف الخط المستخدم في التطبيق للأرقام والأوقات. الفروق بين الأوزان تظهر بوضوح في الساعة والعداد.</p><div class="special-grid" id="outfit-grid"></div></section>
+    <div class="section-head"><h2>أسماء السور · surah-name-v4</h2><p>ترميز زخرفي خاص بالمصحف</p></div>
+    <section class="special" aria-label="معاينة خط أسماء السور"><h3>surah-name-v4</h3><p>العرض هنا يتبع صيغة المشروع نفسها: الحرف U+E000، ثم علامة اتجاه RTL، ثم الحرف U+E000 + رقم السورة. لذلك لا يُستخدم هذا الخط لكتابة نص عربي حر.</p><div class="surah-examples" id="surah-grid"></div></section>
+    <footer>الملف يعمل دون إنترنت ويقرأ الخطوط من <b>../../assets/fonts</b>. افتحه من مكانه الحالي داخل docs/design حتى تظل المسارات النسبية صحيحة. بعض المتصفحات قد تطبق اختلافات طفيفة في تشكيل الحروف، لذا استخدم المتصفح نفسه عند المقارنة.</footer>
+  </main>
+  <script>
+    const fonts=[
+      {name:'IBM Plex Sans Arabic',css:'MaabIBM',weights:[400,500,700]},
+      {name:'Thmanyah Sans',css:'MaabThmanyahSans',weights:[400,500,700]},
+      {name:'Aref Ruqaa',css:'MaabAref',weights:[400,700]},
+      {name:'Amiri',css:'MaabAmiri',weights:[400,700]},
+      {name:'Thmanyah Serif Display',css:'MaabSerifDisplay',weights:[400,500,700]},
+      {name:'Thmanyah Serif Text',css:'MaabSerifText',weights:[400,500,700],note:'مرشح مسجّل في المشروع، وغير مستخدم حاليًا في واجهات التطبيق.'}
+    ];
+    const text={body:'في مَآب، تبدأ رحلة يومية نحو السكينة والذكر.',marked:'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ',title:'ورد اليوم · لحظة طمأنينة',button:'ابدأ التسبيح',numbers:'١٤٤٨ / ٢٠٢٦ · ٣٣ / ٩٩'};
+    const labels={400:'Regular 400',500:'Medium 500',700:'Bold 700'};
+    const specimen=(value,size,weight=400,extra='')=>`<span class="specimen ${extra}" style="--weight:${weight};font-size:${size}px">${value}</span>`;
+    document.getElementById('font-grid').innerHTML=fonts.map((font,i)=>{
+      const weights=font.weights.map(weight=>`<div class="spec-row"><small>${labels[weight]}</small>${specimen(text.body,16,weight)}</div>`).join('');
+      const sizes=[14,16,20,28,36].map(size=>`<div class="size-row"><small>${size}</small>${specimen(text.body,size)}</div>`).join('');
+      return `<article class="card" style="--sample:${font.css}"><div class="card-head"><span class="index">${String(i+1).padStart(2,'0')}</span><div class="name-block"><h3>${font.name}</h3><div class="latin">${font.css} · ${font.weights.map(w=>w).join(' / ')}</div></div><span class="chip">${font.weights.length} أوزان</span></div><div class="card-body"><div class="sample-group"><div class="label">الأوزان · النص نفسه</div>${weights}</div><div class="sample-group"><div class="label">المقاسات · Regular</div>${sizes}</div><div class="sample-group"><div class="label">داخل الواجهة</div><div class="usage"><div class="usage-panel wide"><div class="label">التشكيل</div><p>${specimen(text.marked,20)}</p></div><div class="usage-panel"><div class="label">عنوان</div><p>${specimen(text.title,28,700)}</p></div><div class="usage-panel"><div class="label">زر</div><span class="demo-button" style="font-family:var(--sample);font-weight:700">${text.button}</span></div><div class="usage-panel wide"><div class="label">الأرقام العربية</div><p>${specimen(text.numbers,20,500)}</p></div></div>${font.note?`<div class="note">${font.note}</div>`:''}</div></div></article>`;
+    }).join('');
+    document.getElementById('outfit-grid').innerHTML=[400,500,700].map(weight=>`<div class="time-card"><div class="label">${labels[weight]}</div><strong style="font-weight:${weight}">04:38 · 05:52</strong><small>وقت الصلاة · 33 / 99 / 100</small><div class="spec-row"><small>14 / 16</small><span style="font: ${weight} 14px MaabOutfit">14:08 · 1448</span> <span style="font: ${weight} 16px MaabOutfit">16:20 · 2026</span></div><div class="spec-row"><small>20 / 28 / 36</small><span style="font: ${weight} 20px MaabOutfit">20</span> <span style="font: ${weight} 28px MaabOutfit">28</span> <span style="font: ${weight} 36px MaabOutfit">36</span></div></div>`).join('');
+    const surahs=[{n:1,name:'الفاتحة'},{n:2,name:'البقرة'},{n:18,name:'الكهف'},{n:36,name:'يس'},{n:55,name:'الرحمن'},{n:112,name:'الإخلاص'}];
+    document.getElementById('surah-grid').innerHTML=surahs.map(s=>`<div class="surah-item"><div class="surah-glyph" aria-label="سورة ${s.name}">${String.fromCharCode(0xe000)}\u200f\u00a0${String.fromCharCode(0xe000+s.n)}</div><small>سورة ${s.name} · ${s.n}</small></div>`).join('');
+  </script>
+</body>
+</html>

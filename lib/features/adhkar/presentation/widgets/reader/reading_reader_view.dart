@@ -70,7 +70,7 @@ class _ReadingReaderViewState extends State<_ReadingReaderView> {
           widget.category.title,
           textAlign: TextAlign.center,
           style: const TextStyle(
-            fontFamily: AppFonts.display,
+            fontFamily: AppFonts.primary,
             fontSize: 30,
             fontWeight: FontWeight.w700,
           ),
@@ -124,8 +124,8 @@ class _ReadingEntry extends StatelessWidget {
           Text(
             item.text,
             textAlign: TextAlign.start,
-            style: const TextStyle(
-              fontFamily: AppFonts.reading,
+            style: TextStyle(
+              fontFamily: AppFonts.editorialFor(item.text),
               fontSize: 25,
               height: 1.9,
             ),

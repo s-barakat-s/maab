@@ -495,7 +495,7 @@ class _QuranIndexScreenState extends State<QuranIndexScreen> {
               title: const Text(
                 'القرآن الكريم',
                 style: TextStyle(
-                  fontFamily: AppFonts.display,
+                  fontFamily: AppFonts.primary,
                   fontSize: 28,
                   fontWeight: FontWeight.w700,
                 ),
@@ -728,7 +728,7 @@ class _PaperOnlyQuranViewState extends State<_PaperOnlyQuranView> {
         title: const Text(
           'القرآن الكريم',
           style: TextStyle(
-            fontFamily: AppFonts.display,
+            fontFamily: AppFonts.primary,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -1422,7 +1422,7 @@ final class _DivisionTile extends StatelessWidget {
                     child: Text(
                       ArabicNumerals.integer(number, groupThousands: false),
                       style: TextStyle(
-                        fontFamily: AppFonts.outfit,
+                        fontFamily: AppFonts.secondary,
                         fontSize: 17,
                         color: colors.primary,
                         fontWeight: FontWeight.w700,
@@ -1542,7 +1542,7 @@ final class _IndexTile extends StatelessWidget {
               child: Text(
                 ArabicNumerals.integer(number, groupThousands: false),
                 style: TextStyle(
-                  fontFamily: AppFonts.outfit,
+                  fontFamily: AppFonts.secondary,
                   color: colors.onPrimaryContainer ?? colors.primary,
                   fontWeight: FontWeight.w700,
                 ),
@@ -1592,7 +1592,7 @@ final class _QuranUnavailableView extends StatelessWidget {
         title: const Text(
           'القرآن الكريم',
           style: TextStyle(
-            fontFamily: AppFonts.display,
+            fontFamily: AppFonts.primary,
             fontWeight: FontWeight.w700,
           ),
         ),

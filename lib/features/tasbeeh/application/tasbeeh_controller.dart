@@ -129,6 +129,33 @@ class TasbeehController extends ChangeNotifier {
     await _applyState(TasbeehCounterLogic.resetSession(_state));
   }
 
+  /// Preserve the exact saved progress and legacy target metadata. This is
+  /// serialized behind accepted operations and broadcast with a new revision.
+  Future<void> enableContinuousCounting() {
+    if (_state.continuousSession) return _recordingQueue;
+    // Change optimistic behavior synchronously: a tap while the migration is
+    // queued must not briefly wrap a legacy count before it is saved.
+    _state = _state.copyWith(continuousSession: true);
+    final completion = Completer<void>();
+    _recordingQueue = _recordingQueue.then((_) async {
+      try {
+        final saved = await _repository.load();
+        if (!saved.continuousSession) {
+          final migrated = saved.copyWith(continuousSession: true);
+          _revision = await _repository.loadRevision() + 1;
+          await _repository.save(migrated, revision: _revision);
+          if (_pendingLocalOperations == 0) _state = migrated;
+          notifyListeners();
+          await _notifyOverlay(migrated);
+        }
+        completion.complete();
+      } catch (error, stackTrace) {
+        completion.completeError(error, stackTrace);
+      }
+    });
+    return completion.future;
+  }
+
   Future<void> decrement() {
     final completion = Completer<void>();
     _recordingQueue = _recordingQueue.then((_) async {
@@ -264,10 +291,18 @@ class TasbeehController extends ChangeNotifier {
     final completion = Completer<TasbeehOperationReply>();
     _recordingQueue = _recordingQueue.then((_) async {
       try {
-        final result = await _recording.recordIncrementOperation(
-          operationId: operation.operationId,
-          source: TasbeehActivitySource.overlay,
-        );
+        final result = operation.action == 'increment'
+            ? await _recording.recordIncrementOperation(
+                operationId: operation.operationId,
+                source: TasbeehActivitySource.overlay,
+              )
+            : await _recording.recordOverlaySessionOperation(
+                operationId: operation.operationId,
+                action: operation.action,
+                phraseId: operation.phraseId,
+                phraseText: operation.phraseText,
+                restoreCount: operation.restoreCount,
+              );
         _revision = result.revision;
         if (_pendingLocalOperations == 0) {
           _state = result.state;

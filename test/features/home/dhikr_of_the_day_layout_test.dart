@@ -39,12 +39,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light(),
-          home: Scaffold(
-            body: HomeScreen(
-              onOpenTasbeeh: () {},
-              onOpenAdhkar: (_) async {},
-            ),
-          ),
+          home: const DailyDhikrFeatureScreen(),
         ),
       );
       await tester.pumpAndSettle();

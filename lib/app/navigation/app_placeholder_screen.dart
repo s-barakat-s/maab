@@ -30,7 +30,7 @@ class AppPlaceholderScreen extends StatelessWidget {
             Text(
               title,
               style: TextStyle(
-                fontFamily: AppFonts.display,
+                fontFamily: AppFonts.primary,
                 fontSize: 28,
                 fontWeight: FontWeight.w700,
                 color: colors.textPrimary,
@@ -40,10 +40,9 @@ class AppPlaceholderScreen extends StatelessWidget {
             Text(
               message,
               textAlign: TextAlign.center,
-              style: Theme.of(context)
-                  .textTheme
-                  .bodyMedium
-                  ?.copyWith(color: colors.textSecondary),
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: colors.textSecondary),
             ),
           ],
         ),

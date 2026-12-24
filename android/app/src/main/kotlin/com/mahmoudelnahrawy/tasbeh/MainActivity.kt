@@ -1,18 +1,34 @@
 package com.mahmoudelnahrawy.tasbeh
 
+import android.content.ClipData
 import android.content.Intent
 import android.os.Build
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import androidx.core.content.FileProvider
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodChannel
 import com.ryanheise.audioservice.AudioServiceActivity
+import java.io.File
 
-class MainActivity : AudioServiceActivity() {
+open class MainActivity : AudioServiceActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        // Optional class exists only in src/debug. Register on this activity's
+        // actual (possibly audio_service-owned) engine, never a separate engine.
+        val tasmeePlugin = try {
+            Class.forName("com.mahmoudelnahrawy.tasbeh.TasmeeDebugPlugin")
+                .asSubclass(FlutterPlugin::class.java)
+        } catch (_: ClassNotFoundException) {
+            null
+        }
+        if (tasmeePlugin != null && !flutterEngine.plugins.has(tasmeePlugin)) {
+            flutterEngine.plugins.add(tasmeePlugin.getDeclaredConstructor().newInstance())
+        }
 
         // Radio Wi-Fi-only policy source. Registered with the main
         // application engine only; the Tasbeeh overlay engine never
@@ -59,6 +75,33 @@ class MainActivity : AudioServiceActivity() {
             flutterEngine.dartExecutor.binaryMessenger,
             "maab/share",
         ).setMethodCallHandler { call, result ->
+            if (call.method == "shareAyahImage") {
+                val png = call.argument<ByteArray>("png")
+                if (png == null || png.isEmpty() || png.size > 10 * 1024 * 1024) {
+                    result.error("invalid_image", "Invalid share image", null)
+                    return@setMethodCallHandler
+                }
+                try {
+                    val directory = File(cacheDir, "quran-share").apply { mkdirs() }
+                    val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
+                    directory.listFiles()?.filter { it.lastModified() < cutoff }
+                        ?.forEach { it.delete() }
+                    val image = File.createTempFile("maab-ayah-", ".png", directory)
+                    image.writeBytes(png)
+                    val uri = FileProvider.getUriForFile(this, "${packageName}.quran-share", image)
+                    val intent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/png"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        clipData = ClipData.newRawUri("Maab Quran", uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(intent, null))
+                    result.success(null)
+                } catch (error: Exception) {
+                    result.error("image_share_failed", error.message, null)
+                }
+                return@setMethodCallHandler
+            }
             if (call.method != "shareText") {
                 result.notImplemented()
                 return@setMethodCallHandler

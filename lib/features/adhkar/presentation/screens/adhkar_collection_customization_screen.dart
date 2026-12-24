@@ -237,7 +237,7 @@ class _AdhkarCollectionCustomizationScreenState
                   maxLines: 5,
                   textAlign: TextAlign.right,
                   style: const TextStyle(
-                    fontFamily: AppFonts.reading,
+                    fontFamily: AppFonts.secondary,
                     fontSize: 18,
                     height: 1.6,
                   ),
@@ -647,8 +647,8 @@ class _CustomizationItemTile extends StatelessWidget {
                       item.text,
                       maxLines: isReordering ? 2 : 3,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: AppFonts.reading,
+                      style: TextStyle(
+                        fontFamily: AppFonts.editorialFor(item.text),
                         fontSize: 18,
                         height: 1.65,
                       ),

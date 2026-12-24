@@ -1,5 +1,252 @@
 part of '../home_screen.dart';
 
+class DailyWirdFeatureScreen extends StatefulWidget {
+  const DailyWirdFeatureScreen({required this.onOpenAdhkar, super.key});
+
+  final Future<void> Function(String categoryId) onOpenAdhkar;
+
+  @override
+  State<DailyWirdFeatureScreen> createState() => _DailyWirdFeatureScreenState();
+}
+
+class _DailyWirdFeatureScreenState extends State<DailyWirdFeatureScreen> {
+  final _store = DailyWirdRepository.instance;
+  final _progressRepository = AdhkarProgressRepository.instance;
+  Map<String, AdhkarProgressSummary> _adhkarProgress = const {};
+  late final ValueListenable<int> _morningProgressChanges;
+  late final ValueListenable<int> _eveningProgressChanges;
+  late final ValueListenable<int> _morningDefinitionChanges;
+  late final ValueListenable<int> _eveningDefinitionChanges;
+
+  List<DailyTask> get _tasks => _store.tasks;
+  Set<String> get _completedIds => _store.initialized
+      ? _store.todayRecord.items
+            .where((item) => item.completed)
+            .map((item) => item.id)
+            .toSet()
+      : <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _store.addListener(_onChanged);
+    _morningProgressChanges = _progressRepository.changesFor('morning')
+      ..addListener(_loadProgress);
+    _eveningProgressChanges = _progressRepository.changesFor('evening')
+      ..addListener(_loadProgress);
+    _morningDefinitionChanges =
+        AdhkarCollectionOverridesRepository.instance.changesFor('morning')
+          ..addListener(_loadProgress);
+    _eveningDefinitionChanges =
+        AdhkarCollectionOverridesRepository.instance.changesFor('evening')
+          ..addListener(_loadProgress);
+    _initialize();
+  }
+
+  @override
+  void dispose() {
+    _store.removeListener(_onChanged);
+    _morningProgressChanges.removeListener(_loadProgress);
+    _eveningProgressChanges.removeListener(_loadProgress);
+    _morningDefinitionChanges.removeListener(_loadProgress);
+    _eveningDefinitionChanges.removeListener(_loadProgress);
+    super.dispose();
+  }
+
+  void _onChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _initialize() async {
+    await _store.initialize();
+    await _loadProgress();
+  }
+
+  Future<void> _loadProgress() async {
+    final categoryIds = <String>{
+      'morning',
+      'evening',
+      for (final task in _tasks)
+        if (task.collectionId != null) task.collectionId!,
+    };
+    final entries = await Future.wait(
+      categoryIds.map((id) async {
+        final category = await AdhkarLocalRepository.loadResolvedCategory(id);
+        if (category == null) return null;
+        return MapEntry(id, await _progressRepository.loadSummary(category));
+      }),
+    );
+    if (!mounted) return;
+    setState(() {
+      _adhkarProgress = {
+        for (final entry
+            in entries.whereType<MapEntry<String, AdhkarProgressSummary>>())
+          entry.key: entry.value,
+      };
+    });
+  }
+
+  Future<void> _openTasbeehTask(DailyTask task) async {
+    final todayItem = _store.todayRecord.items
+        .where((item) => item.id == task.id)
+        .firstOrNull;
+    final taskContext = TasbeehTaskContext(
+      taskId: task.id,
+      phraseId: task.tasbeehPhraseId ?? 'subhan_allah',
+      phraseText: task.tasbeehPhraseText ?? task.title,
+      targetCount: task.tasbeehTargetCount ?? task.goal ?? 33,
+      initialProgress: todayItem?.progress ?? 0,
+    );
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => TasbeehTaskSessionScreen(taskContext: taskContext),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _onTaskTap(DailyTask task) async {
+    if (task.taskType == DailyTask.adhkarCollectionTaskType &&
+        task.collectionId != null) {
+      await widget.onOpenAdhkar(task.collectionId!);
+      await _loadProgress();
+      return;
+    }
+    if (task.taskType == DailyTask.tasbeehTargetTaskType) {
+      await _openTasbeehTask(task);
+      return;
+    }
+    await _toggleTask(task);
+  }
+
+  Future<void> _toggleTask(DailyTask task) async {
+    if (_completedIds.contains(task.id)) {
+      await _store.setCompleted(task.id, false);
+      return;
+    }
+    if (task.isBase || task.taskType == DailyTask.tasbeehTargetTaskType) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(
+            task.taskType == DailyTask.tasbeehTargetTaskType
+                ? 'هل أتممت هذه المهمة خارج maab؟'
+                : 'هل أتممت هذا الورد خارج التطبيق؟',
+          ),
+          content: const Text(
+            'إذا كنت قد أتممته خارج التطبيق، يمكنك تسجيله منجزًا لليوم.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('لا، سأكمله هنا'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('نعم، تم'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+    }
+    await _store.setCompleted(task.id, true, source: 'manual');
+  }
+
+  Future<void> _showAddTaskSheet() async {
+    final choice = await showModalBottomSheet<_DailyTaskAddChoice>(
+      context: context,
+      useSafeArea: true,
+      builder: (_) => const _AddTaskChoiceSheet(),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == _DailyTaskAddChoice.readyMade) {
+      await _showReadyTaskPicker();
+      return;
+    }
+    final task = await showModalBottomSheet<DailyTask>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => const _AddTaskSheet(),
+    );
+    if (task != null) await _store.addTask(task);
+  }
+
+  Future<void> _showReadyTaskPicker() async {
+    final categories = await AdhkarLocalRepository.loadCategories();
+    if (!mounted) return;
+    final task = await showModalBottomSheet<DailyTask>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _ReadyTaskPickerSheet(categories: categories),
+    );
+    if (task == null || !mounted) return;
+    if (task.taskType == DailyTask.adhkarCollectionTaskType &&
+        task.collectionId != null &&
+        _store.hasLinkedCollection(task.collectionId!)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('هذا الورد مضاف بالفعل إلى وردك اليومي')),
+      );
+      return;
+    }
+    if (task.taskType == DailyTask.tasbeehTargetTaskType &&
+        task.tasbeehPhraseId != null &&
+        task.tasbeehTargetCount != null &&
+        _store.hasLinkedTasbeehTask(
+          task.tasbeehPhraseId!,
+          task.tasbeehTargetCount!,
+        )) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('هذا العمل مضاف بالفعل إلى وردك اليومي')),
+      );
+      return;
+    }
+    await _store.addTask(task);
+  }
+
+  AdhkarProgressSummary? _taskProgress(DailyTask task) =>
+      task.collectionId == null ? null : _adhkarProgress[task.collectionId];
+
+  int? _taskTasbeehProgress(DailyTask task) {
+    if (task.taskType != DailyTask.tasbeehTargetTaskType) return null;
+    return _store.todayRecord.items
+            .where((entry) => entry.id == task.id)
+            .firstOrNull
+            ?.progress ??
+        0;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final completedCount = _completedIds.length.clamp(0, _tasks.length);
+    final progress = _tasks.isEmpty ? 0.0 : completedCount / _tasks.length;
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      appBar: AppBar(title: const Text('وردك اليوم')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            _DailyWirdCard(
+              tasks: _tasks,
+              completedIds: _completedIds,
+              progress: progress,
+              readyForStreak: _store.initialized && _store.readyForStreak,
+              progressFor: _taskProgress,
+              tasbeehProgressFor: _taskTasbeehProgress,
+              onTapTask: _onTaskTap,
+              onToggleCheckbox: _toggleTask,
+              onAdd: _showAddTaskSheet,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _DailyWirdCard extends StatelessWidget {
   const _DailyWirdCard({
     required this.tasks,
@@ -51,7 +298,7 @@ class _DailyWirdCard extends StatelessWidget {
                 Text(
                   'وردك اليوم',
                   style: TextStyle(
-                    fontFamily: AppFonts.display,
+                    fontFamily: AppFonts.primary,
                     fontSize: 24,
                     fontWeight: FontWeight.w700,
                     color: colors.textPrimary,
@@ -492,90 +739,6 @@ class _DailyTaskRow extends StatelessWidget {
                     color: colors.outlineStrong,
                   ),
                 ],
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _JourneyStrip extends StatelessWidget {
-  const _JourneyStrip({
-    required this.streak,
-    required this.weekCompleted,
-    required this.onTap,
-  });
-  final int streak;
-  final int weekCompleted;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    return AppGlassSurface(
-      borderRadius: BorderRadius.circular(24),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(24),
-          child: Padding(
-            padding: const EdgeInsets.all(18),
-            child: Row(
-              children: [
-                Container(
-                  width: 48,
-                  height: 48,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: colors.counterSurface,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: RafiqiSvgIcon(
-                    RafiqiIcons.journey,
-                    color: colors.primary,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'رحلتك هذا الأسبوع',
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: List.generate(7, (index) {
-                          final active = index < weekCompleted;
-                          return Padding(
-                            padding: const EdgeInsetsDirectional.only(end: 6),
-                            child: Icon(
-                              active ? Icons.circle : Icons.circle_outlined,
-                              size: 13,
-                              color: active
-                                  ? colors.progress
-                                  : colors.outlineStrong,
-                            ),
-                          );
-                        }),
-                      ),
-                    ],
-                  ),
-                ),
-                Text(
-                  '${ArabicNumerals.integer(streak)} يوم',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    color: colors.primary,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                const SizedBox(width: 4),
-                const Icon(Icons.arrow_back_ios_new_rounded, size: 15),
               ],
             ),
           ),

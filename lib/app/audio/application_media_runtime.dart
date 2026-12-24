@@ -63,6 +63,13 @@ final class ApplicationMediaRuntime {
   /// Reading this value does not initialize audio infrastructure.
   ApplicationMediaController get controller => _router;
 
+  Future<void> stopForDebugMicrophoneCapture() async {
+    if (!kDebugMode) throw StateError('Debug microphone capture only');
+    reserveActivation();
+    await initialize();
+    await _sessionCoordinator!.stopForMicrophoneCapture();
+  }
+
   /// Whether [controller] currently owns the shared application media session.
   bool isActiveController(ApplicationMediaController controller) =>
       identical(_router.activeController, controller);

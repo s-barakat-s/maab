@@ -146,7 +146,7 @@ class _HijriCalendarScreenState extends State<HijriCalendarScreen> {
                 currentHijriMonth.formatMonthYear(),
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontFamily: AppFonts.display,
+                  fontFamily: AppFonts.primary,
                   fontSize: 26,
                   fontWeight: FontWeight.w700,
                 ),
@@ -273,7 +273,7 @@ class _HijriCalendarScreenState extends State<HijriCalendarScreen> {
                 child: Text(
                   _selectedDate.formatFull(),
                   style: const TextStyle(
-                    fontFamily: AppFonts.display,
+                    fontFamily: AppFonts.primary,
                     fontSize: 24,
                     fontWeight: FontWeight.w700,
                   ),

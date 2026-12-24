@@ -18,7 +18,7 @@ class AppBottomNavBar extends StatelessWidget {
     (RafiqiIcons.adhkar, 'الأذكار'),
     (RafiqiIcons.quran, 'القرآن'),
     (RafiqiIcons.adhan, 'الأذان'),
-    (RafiqiIcons.radio, 'الإذاعة'),
+    (RafiqiIcons.more, 'المزيد'),
   ];
 
   @override

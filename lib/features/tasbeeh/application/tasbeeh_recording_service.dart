@@ -102,6 +102,64 @@ class TasbeehRecordingService {
     return result;
   }
 
+  /// Session controls share increment operation IDs and preserve activity totals.
+  Future<TasbeehIncrementResult> recordOverlaySessionOperation({
+    required String operationId,
+    required String action,
+    String? phraseId,
+    String? phraseText,
+    int? restoreCount,
+  }) async {
+    if (await _repository.hasProcessedOperation(operationId)) {
+      return TasbeehIncrementResult(
+        state: await _repository.load(),
+        revision: await _repository.loadRevision(),
+        completedTask: false,
+        duplicate: true,
+      );
+    }
+    var current = await _repository.load();
+    switch (action) {
+      case 'reset':
+        if (phraseId == current.selectedDhikrId) {
+          current = TasbeehCounterLogic.resetSession(current);
+        }
+      case 'restore':
+        if (phraseId == current.selectedDhikrId &&
+            current.currentCount == 0 &&
+            restoreCount != null &&
+            restoreCount >= 0) {
+          current = current.copyWith(
+            currentCount: restoreCount,
+            sessionCounts: {
+              ...current.sessionCounts,
+              current.selectedDhikrId: restoreCount,
+            },
+          );
+        }
+      case 'phrase':
+        final phrases = await _repository.loadPhrases();
+        final selected = phrases.where((p) => p.id == phraseId).firstOrNull;
+        if (selected != null) {
+          current = TasbeehCounterLogic.selectDhikr(
+            current,
+            id: selected.id,
+            text: selected.text,
+          );
+        }
+      default:
+        throw ArgumentError.value(action);
+    }
+    final revision = await _repository.loadRevision() + 1;
+    await _repository.save(current, revision: revision);
+    await _repository.markOperationProcessed(operationId);
+    return TasbeehIncrementResult(
+      state: current,
+      completedTask: false,
+      revision: revision,
+    );
+  }
+
   Future<TasbeehUndoResult> undoIncrement({
     required TasbeehActivitySource source,
   }) async {

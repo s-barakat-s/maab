@@ -1,5 +1,21 @@
 part of '../home_screen.dart';
 
+class DailyDhikrFeatureScreen extends StatelessWidget {
+  const DailyDhikrFeatureScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.transparent,
+    appBar: AppBar(title: const Text('ذكر اليوم')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(20),
+        children: const [_DhikrOfTheDay()],
+      ),
+    ),
+  );
+}
+
 class _DhikrOfTheDay extends StatefulWidget {
   const _DhikrOfTheDay();
 
@@ -14,6 +30,7 @@ class _DhikrOfTheDayState extends State<_DhikrOfTheDay> {
   void initState() {
     super.initState();
     _repository.addListener(_onChanged);
+    _repository.initialize();
   }
 
   void _onChanged() {
@@ -118,7 +135,7 @@ class _DhikrOfTheDayState extends State<_DhikrOfTheDay> {
                                 _repository.remainingCount.toString(),
                                 textDirection: TextDirection.ltr,
                                 style: theme.textTheme.labelLarge?.copyWith(
-                                  fontFamily: AppFonts.outfit,
+                                  fontFamily: AppFonts.secondary,
                                   fontSize: 16,
                                   color: isDark
                                       ? const Color(0xFFF1F5F9)
@@ -180,7 +197,7 @@ class _DhikrOfTheDayState extends State<_DhikrOfTheDay> {
                               textDirection: TextDirection.rtl,
                               softWrap: true,
                               style: TextStyle(
-                                fontFamily: AppFonts.reading,
+                                fontFamily: AppFonts.editorialFor(dhikr.text),
                                 fontSize: 28,
                                 height: 1.55,
                                 fontWeight: FontWeight.w700,

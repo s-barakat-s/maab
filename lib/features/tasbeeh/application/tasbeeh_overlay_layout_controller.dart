@@ -1,10 +1,26 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_settings.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/overlay/overlay_dimensions.dart';
 
 class TasbeehOverlayLayoutController {
   const TasbeehOverlayLayoutController._();
+
+  /// A secondary Flutter engine may report a zero-sized Display. Always use
+  /// Android's actual display metrics for native window sizing and docking.
+  static Future<({Size size, double pixelRatio})> screenGeometry() async {
+    final values = await const MethodChannel(
+      'x-slayer/overlay_channel',
+    ).invokeMapMethod<String, dynamic>('getOverlayDisplayMetrics');
+    final width = (values?['width'] as num?)?.toDouble() ?? 0;
+    final height = (values?['height'] as num?)?.toDouble() ?? 0;
+    final ratio = (values?['pixelRatio'] as num?)?.toDouble() ?? 0;
+    if (width <= 0 || height <= 0 || ratio <= 0) {
+      throw StateError('Android overlay display metrics are unavailable');
+    }
+    return (size: Size(width / ratio, height / ratio), pixelRatio: ratio);
+  }
 
   static Future<bool> applyExpandedLayout(TasbeehSettings settings) {
     final config = configForScale(settings.sizeScale);

@@ -28,6 +28,7 @@ import 'package:tasbeh/features/quran/presentation/tafsir_details_screen.dart';
 import 'package:tasbeh/features/quran/presentation/quran_word_meaning_popup.dart';
 import 'package:tasbeh/features/settings/data/repositories/app_preferences_repository.dart';
 import 'package:tasbeh/shared/widgets/app_glass_surface.dart';
+import 'package:tasbeh/features/quran/debug/tasmee_debug_screen.dart';
 
 enum QuranReadingMode { paper, text }
 
@@ -233,6 +234,18 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
           ),
         ),
         actions: [
+          if (tasmeeDebugEnabled)
+            TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => TasmeeDebugScreen(
+                    repository: widget.repository,
+                    start: widget.target.ayahKey,
+                  ),
+                ),
+              ),
+              child: const Text('التسميع التجريبي'),
+            ),
           _WordMeaningsAppBarAction(
             enabled: _wordMeaningsEnabled,
             onChanged: _setWordMeaningsEnabled,
@@ -583,7 +596,7 @@ class _TextModeViewState extends State<_TextModeView> {
                                           surah.nameArabic,
                                           textAlign: TextAlign.center,
                                           style: TextStyle(
-                                            fontFamily: AppFonts.display,
+                                            fontFamily: AppFonts.primary,
                                             fontSize: 30,
                                             height: 1.35,
                                             color: colors.primary,
@@ -722,7 +735,7 @@ final class _AyahTile extends StatelessWidget {
                                 groupThousands: false,
                               ),
                               style: TextStyle(
-                                fontFamily: AppFonts.outfit,
+                                fontFamily: AppFonts.secondary,
                                 color:
                                     colors.onPrimaryContainer ?? colors.primary,
                                 fontWeight: FontWeight.w700,
@@ -1311,7 +1324,7 @@ class _AyahWordsTextState extends State<_AyahWordsText> {
           textAlign: TextAlign.justify,
           textDirection: TextDirection.rtl,
           style: TextStyle(
-            fontFamily: AppFonts.reading,
+            fontFamily: AppFonts.quranText,
             fontSize: 27,
             height: 2.0,
             letterSpacing: 0,

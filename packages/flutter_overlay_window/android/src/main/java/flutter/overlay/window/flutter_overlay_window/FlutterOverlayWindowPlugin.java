@@ -9,6 +9,8 @@ import android.os.Build;
 import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.util.Log;
+import android.util.DisplayMetrics;
+import java.util.HashMap;
 import android.view.WindowManager;
 
 import androidx.annotation.NonNull;
@@ -142,6 +144,24 @@ public class FlutterOverlayWindowPlugin implements
         } else if (call.method.equals("isOverlayActive")) {
             result.success(OverlayService.isRunning);
             return;
+        } else if (call.method.equals("getOverlayDisplayMetrics")) {
+            WindowManager manager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+            DisplayMetrics metrics = new DisplayMetrics();
+            manager.getDefaultDisplay().getRealMetrics(metrics);
+            Map<String, Object> values = new HashMap<>();
+            values.put("width", metrics.widthPixels);
+            values.put("height", metrics.heightPixels);
+            values.put("pixelRatio", (double) metrics.density);
+            result.success(values);
+        } else if (call.method.equals("openMainApp")) {
+            Intent launch = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());
+            if (launch == null) {
+                result.error("NO_LAUNCH_INTENT", "Application launch activity unavailable", null);
+                return;
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            context.startActivity(launch);
+            result.success(null);
         } else if (call.method.equals("moveOverlay")) {
             int x = call.argument("x");
             int y = call.argument("y");

@@ -1,14 +1,27 @@
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:tasbeh/core/theme/rafiqi_palette.dart';
 
 abstract final class AppFonts {
+  static const primary = 'ThmanyahSans';
   static const ui = 'IBMPlexSansArabic';
-  static const reading = 'Amiri';
-  static const display = 'ArefRuqaa';
+  static const secondary = 'IBMPlexSansArabic';
+  static const editorial = 'ThmanyahSerifText';
+  static const expressive = 'ThmanyahSerifDisplay';
+  static const quranText = 'Amiri';
   static const thmanyahSans = 'ThmanyahSans';
   static const thmanyahSerifDisplay = 'ThmanyahSerifDisplay';
   static const thmanyahSerifText = 'ThmanyahSerifText';
-  static const outfit = 'Outfit';
+
+  // The editorial face lacks these marks in bundled Adhkar content. Keep the
+  // whole passage in one font instead of splitting Arabic shaping at fallback.
+  static String editorialFor(String text) =>
+      text.contains('\u0671') ||
+          text.contains('\u06e2') ||
+          text.contains('\u06e5') ||
+          text.contains('\ufdfa')
+      ? secondary
+      : editorial;
 }
 
 /// Approved brand primitives. Widgets should consume [AppColors] roles.
@@ -936,6 +949,26 @@ abstract final class AppTheme {
       colorScheme: scheme,
       scaffoldBackgroundColor: colors.background,
       canvasColor: colors.surface,
+      // Material route transitions otherwise expose ColorScheme.surface as
+      // their temporary backdrop, which is lighter than the app background.
+      pageTransitionsTheme: PageTransitionsTheme(
+        builders: {
+          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(
+            fallbackColor: colors.background,
+          ),
+          TargetPlatform.iOS: const CupertinoPageTransitionsBuilder(),
+          TargetPlatform.macOS: const CupertinoPageTransitionsBuilder(),
+          TargetPlatform.windows: ZoomPageTransitionsBuilder(
+            backgroundColor: colors.background,
+          ),
+          TargetPlatform.linux: ZoomPageTransitionsBuilder(
+            backgroundColor: colors.background,
+          ),
+          TargetPlatform.fuchsia: ZoomPageTransitionsBuilder(
+            backgroundColor: colors.background,
+          ),
+        },
+      ),
       cardColor: colors.surface,
       iconTheme: IconThemeData(
         color: colors.usesExplicitControlRoles
@@ -964,9 +997,9 @@ abstract final class AppTheme {
             )
           : null,
       extensions: [colors],
-      fontFamily: AppFonts.ui,
+      fontFamily: AppFonts.primary,
       textTheme: base.apply(
-        fontFamily: AppFonts.ui,
+        fontFamily: AppFonts.primary,
         bodyColor: colors.textPrimary,
         displayColor: colors.textPrimary,
       ),
@@ -976,7 +1009,7 @@ abstract final class AppTheme {
         backgroundColor: Colors.transparent,
         foregroundColor: colors.textPrimary,
         titleTextStyle: TextStyle(
-          fontFamily: AppFonts.display,
+          fontFamily: AppFonts.primary,
           color: colors.textPrimary,
           fontSize: 25,
           fontWeight: FontWeight.w700,

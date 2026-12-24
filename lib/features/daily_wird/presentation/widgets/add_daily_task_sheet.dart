@@ -17,7 +17,7 @@ class _AddTaskChoiceSheet extends StatelessWidget {
           const Text(
             'إضافة عمل يومي',
             style: TextStyle(
-              fontFamily: AppFonts.display,
+              fontFamily: AppFonts.primary,
               fontSize: 27,
               fontWeight: FontWeight.w700,
             ),
@@ -123,7 +123,7 @@ class _ReadyTaskPickerSheetState extends State<_ReadyTaskPickerSheet> {
             const Text(
               'المهام الجاهزة',
               style: TextStyle(
-                fontFamily: AppFonts.display,
+                fontFamily: AppFonts.primary,
                 fontSize: 28,
                 fontWeight: FontWeight.w700,
               ),
@@ -178,8 +178,7 @@ class _ReadyTaskPickerSheetState extends State<_ReadyTaskPickerSheet> {
                     for (final category in builtIn)
                       _ReadyCollectionTile(
                         category: category,
-                        isAlreadyAdded:
-                            _store.hasLinkedCollection(category.id),
+                        isAlreadyAdded: _store.hasLinkedCollection(category.id),
                         onSelect: () {
                           Navigator.pop(
                             context,
@@ -203,8 +202,7 @@ class _ReadyTaskPickerSheetState extends State<_ReadyTaskPickerSheet> {
                     for (final category in custom)
                       _ReadyCollectionTile(
                         category: category,
-                        isAlreadyAdded:
-                            _store.hasLinkedCollection(category.id),
+                        isAlreadyAdded: _store.hasLinkedCollection(category.id),
                         onSelect: () {
                           Navigator.pop(
                             context,
@@ -267,9 +265,10 @@ class _ReadyCollectionTile extends StatelessWidget {
       'evening' => RafiqiIcons.eveningAdhkar,
       'sleep' => RafiqiIcons.sleepAdhkar,
       'after_prayer' => RafiqiIcons.afterPrayerAdhkar,
-      _ => category.kind == AdhkarCategoryKind.custom
-          ? RafiqiIcons.customWird
-          : RafiqiIcons.adhkar,
+      _ =>
+        category.kind == AdhkarCategoryKind.custom
+            ? RafiqiIcons.customWird
+            : RafiqiIcons.adhkar,
     };
   }
 
@@ -292,7 +291,9 @@ class _ReadyCollectionTile extends StatelessWidget {
           height: 40,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: colors.counterSurface.withValues(alpha: isAlreadyAdded ? .4 : 1),
+            color: colors.counterSurface.withValues(
+              alpha: isAlreadyAdded ? .4 : 1,
+            ),
             borderRadius: BorderRadius.circular(10),
           ),
           child: RafiqiSvgIcon(
@@ -439,7 +440,7 @@ class _TasbeehTaskConfigSheetState extends State<_TasbeehTaskConfigSheet> {
             const Text(
               'تسبيح بهدف محدد',
               style: TextStyle(
-                fontFamily: AppFonts.display,
+                fontFamily: AppFonts.primary,
                 fontSize: 26,
                 fontWeight: FontWeight.w700,
               ),
@@ -461,7 +462,8 @@ class _TasbeehTaskConfigSheetState extends State<_TasbeehTaskConfigSheet> {
                 for (final phrase in TasbeehPhrase.defaultPhrases)
                   ChoiceChip(
                     label: Text(phrase.text),
-                    selected: !_isCustomPhrase && _selectedPhraseId == phrase.id,
+                    selected:
+                        !_isCustomPhrase && _selectedPhraseId == phrase.id,
                     onSelected: (selected) {
                       if (selected) {
                         setState(() {
@@ -555,15 +557,24 @@ class _TasbeehTaskConfigSheetState extends State<_TasbeehTaskConfigSheet> {
             if (previewText.isNotEmpty) ...[
               const SizedBox(height: 18),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 decoration: BoxDecoration(
                   color: colors.surfaceElevated,
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: colors.outline.withValues(alpha: .5)),
+                  border: Border.all(
+                    color: colors.outline.withValues(alpha: .5),
+                  ),
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.check_circle_outline, color: colors.primary, size: 20),
+                    Icon(
+                      Icons.check_circle_outline,
+                      color: colors.primary,
+                      size: 20,
+                    ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
@@ -653,7 +664,7 @@ class _AddTaskSheetState extends State<_AddTaskSheet> {
             const Text(
               'إضافة عمل يومي',
               style: TextStyle(
-                fontFamily: AppFonts.display,
+                fontFamily: AppFonts.primary,
                 fontSize: 27,
                 fontWeight: FontWeight.w700,
               ),

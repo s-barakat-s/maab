@@ -39,7 +39,7 @@ class AdhkarCategoryGrid extends StatelessWidget {
           child: Text(
             'جميع الأذكار',
             style: TextStyle(
-              fontFamily: AppFonts.display,
+              fontFamily: AppFonts.primary,
               fontSize: 26,
               fontWeight: FontWeight.w700,
               color: colors.textPrimary,
@@ -313,7 +313,7 @@ class _AdhkarCategoryTile extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontFamily: AppFonts.display,
+                  fontFamily: AppFonts.primary,
                   fontSize: 22,
                   height: 1.15,
                   color: colors.textPrimary,
@@ -425,7 +425,7 @@ class _CreateCustomCollectionCard extends StatelessWidget {
                 'إنشاء ورد خاص',
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontFamily: AppFonts.display,
+                  fontFamily: AppFonts.primary,
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
                 ),

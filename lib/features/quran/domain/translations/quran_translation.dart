@@ -15,6 +15,9 @@ final class QuranTranslationPackageSpec {
     required this.downloadSizeBytes,
     required this.sourceSha256,
     required this.expectedAyahCounts,
+    this.languageName,
+    this.isRtl = false,
+    this.previousInstall,
   });
 
   final String key;
@@ -28,6 +31,16 @@ final class QuranTranslationPackageSpec {
   final int downloadSizeBytes;
   final String sourceSha256;
   final List<int> expectedAyahCounts;
+  final String? languageName;
+  final bool isRtl;
+  final QuranTranslationPackageSpec? previousInstall;
+
+  String get displayLanguage =>
+      languageName ?? (languageCode == 'en' ? 'الإنجليزية' : title);
+  String get displayLabel => 'الترجمة $displayLanguage';
+  String get attributionPublisher => publisher == 'Rowwad Translation Center'
+      ? 'مركز رواد الترجمة'
+      : publisher;
 
   int get expectedSurahCount => expectedAyahCounts.length;
   int get expectedAyahCount => expectedAyahCounts.fold(0, (a, b) => a + b);
@@ -165,6 +178,26 @@ final QuranTranslationPackageSpec rowwadEnglishTranslation =
         6,
       ],
     );
+
+/// Current download identity with explicit support for opening existing v1.0.21.
+final rowwadEnglishDownloadTranslation = QuranTranslationPackageSpec(
+  key: rowwadEnglishTranslation.key,
+  languageCode: rowwadEnglishTranslation.languageCode,
+  title: rowwadEnglishTranslation.title,
+  publisher: rowwadEnglishTranslation.publisher,
+  sourceName: rowwadEnglishTranslation.sourceName,
+  sourceVersion: '1.0.22',
+  sourceLastUpdatedUtc: DateTime.fromMillisecondsSinceEpoch(
+    1796818402000,
+    isUtc: true,
+  ),
+  downloadUri: rowwadEnglishTranslation.downloadUri,
+  downloadSizeBytes: 1277952,
+  sourceSha256:
+      '40cbefe5caf3fc83724049710d0cbbb23f71fc88298fe557f62779594a84c4bc',
+  expectedAyahCounts: rowwadEnglishTranslation.expectedAyahCounts,
+  previousInstall: rowwadEnglishTranslation,
+);
 
 @immutable
 final class QuranTranslationEntry {

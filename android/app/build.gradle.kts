@@ -52,6 +52,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["maabMainActivity"] = ".MainActivity"
     }
 
     buildTypes {
@@ -83,6 +84,53 @@ android {
 flutter {
     source = "../.."
 }
+
+// ARM64 debug-only JNI. Model files stay in app-private storage, outside the APK.
+val tasmeeRoot = rootProject.projectDir.parentFile
+val tasmeeSdkProperties = Properties().apply {
+    rootProject.file("local.properties").inputStream().use(::load)
+}
+val tasmeeSdk = File(tasmeeSdkProperties.getProperty("sdk.dir"))
+val tasmeeCmake = File(tasmeeSdk, "cmake/3.22.1/bin/cmake.exe")
+val tasmeeNinja = File(tasmeeSdk, "cmake/3.22.1/bin/ninja.exe")
+val tasmeeNativeBuild = layout.buildDirectory.dir("tasmee-native").get().asFile
+val tasmeeJni = layout.buildDirectory.dir("tasmee-jni/arm64-v8a").get().asFile
+val tasmeeSherpa = File(tasmeeRoot, ".codex-attachments/tasmee/sherpa-onnx-2.0.4.aar")
+dependencies { add("debugImplementation", files(tasmeeSherpa)) }
+val verifyDebugTasmeeRuntime by tasks.registering {
+    doLast {
+        check(tasmeeSherpa.isFile) { "Run python tool/tasmee/prepare_nvidia.py first" }
+        val digest = MessageDigest.getInstance("SHA-256")
+        tasmeeSherpa.inputStream().use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                digest.update(buffer, 0, count)
+            }
+        }
+        check(digest.digest().joinToString("") { "%02x".format(it) } ==
+            "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc") {
+            "sherpa-onnx runtime checksum mismatch"
+        }
+    }
+}
+android.sourceSets.getByName("debug").jniLibs.srcDir(tasmeeJni.parentFile)
+val configureDebugTasmee by tasks.registering(Exec::class) {
+    commandLine(tasmeeCmake, "-S", file("src/debug/cpp"), "-B", tasmeeNativeBuild,
+        "-G", "Ninja", "-DCMAKE_MAKE_PROGRAM=${tasmeeNinja.absolutePath}",
+        "-DCMAKE_TOOLCHAIN_FILE=${File(tasmeeSdk, "ndk/28.2.13676358/build/cmake/android.toolchain.cmake")}",
+        "-DANDROID_ABI=arm64-v8a", "-DANDROID_PLATFORM=android-24", "-DANDROID_STL=c++_static",
+        "-DCMAKE_BUILD_TYPE=Release", "-DWHISPER_SOURCE=${File(tasmeeRoot, ".codex-attachments/tasmee/whisper.cpp")}")
+}
+val buildDebugTasmeeNative by tasks.registering(Exec::class) {
+    dependsOn(configureDebugTasmee)
+    commandLine(tasmeeCmake, "--build", tasmeeNativeBuild, "--target", "maab_tasmee", "-j", "4")
+    doLast {
+        copy { from(File(tasmeeNativeBuild, "libmaab_tasmee.so")); into(tasmeeJni) }
+    }
+}
+tasks.matching { it.name == "preDebugBuild" }.configureEach { dependsOn(buildDebugTasmeeNative, verifyDebugTasmeeRuntime) }
 
 // Research Mushaf resources are staged only into Android debug/profile assets.
 // Release variants never receive these local, non-approved resources.

@@ -1,0 +1,39 @@
+{
+  "contentType": "tafsir",
+  "languageCode": "ar",
+  "sourceName": "Tafsir Center for Quranic Studies",
+  "sourceUri": "https://huggingface.co/datasets/tafsircenter/tafsir-mcp-data",
+  "sourceVersion": "dbbfa77518a724a10e72d8d7fd48d2d36a50fa9e",
+  "sourceRevisionDate": "2026-05-13",
+  "packVersion": "1",
+  "schemaVersion": 1,
+  "license": "CC BY 4.0",
+  "licenseUri": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Tafsir Center for Quranic Studies (https://tafsir.net)",
+  "numberingSystem": "kufi-6236",
+  "resourceId": "tafsir.baghawi.ar",
+  "title": "معالم التنزيل",
+  "author": "الحسين بن مسعود البغوي",
+  "ayahCount": 6236,
+  "surahCount": 114,
+  "mapping": "exact source AyahKey",
+  "artifact": "tafsir.baghawi.ar-v1.sqlite",
+  "downloadSizeBytes": 23875584,
+  "installedSizeBytes": 23875584,
+  "sha256": "8b4dfe7cb34a9d65bd34b38888427a2db207e411e013fd8ea4258b48fcfeda42",
+  "provenance": {
+    "sourceUrl": "https://huggingface.co/datasets/tafsircenter/tafsir-mcp-data/resolve/dbbfa77518a724a10e72d8d7fd48d2d36a50fa9e/quran.db",
+    "sourceSha256": "10e61f615ab5e6a3440e8ecc8ba1dc2273d12cd9048752760fe53a44d191cc27",
+    "sourceSizeBytes": 234352640,
+    "sourceTable": "tafsir_baghawy",
+    "sourceColumns": [
+      "sura",
+      "aya",
+      "tafsir"
+    ],
+    "extraction": "tafsir_baghawy(sura, aya, tafsir), ordered by AyahKey",
+    "importerVersion": 2,
+    "sqliteVersion": "3.49.1",
+    "changes": "Copied commentary verbatim into the Maab SQLite schema."
+  }
+}

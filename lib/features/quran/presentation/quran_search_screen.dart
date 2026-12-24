@@ -436,7 +436,7 @@ class _QuranSearchScreenState extends State<QuranSearchScreen> {
                               maxLines: 3,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontFamily: AppFonts.reading,
+                                fontFamily: AppFonts.quranText,
                                 fontSize: 19,
                                 height: 1.65,
                                 color: colors.textPrimary,

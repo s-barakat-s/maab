@@ -1,3 +1,4 @@
+import 'package:tasbeh/features/quran/data/content_packs/quran_content_pack_lifecycle.dart';
 import 'package:flutter/foundation.dart';
 import 'package:tasbeh/features/quran/data/translations/quran_translation_store.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
@@ -7,6 +8,9 @@ enum QuranTranslationPackageStatus {
   checking,
   notInstalled,
   downloading,
+  verifying,
+  preparing,
+  installing,
   installed,
   failed,
 }
@@ -57,13 +61,34 @@ final class QuranTranslationController extends ChangeNotifier {
 
   Future<bool> install() async {
     await initialize();
-    if (_status == QuranTranslationPackageStatus.downloading) return false;
+    if ({
+      QuranTranslationPackageStatus.downloading,
+      QuranTranslationPackageStatus.verifying,
+      QuranTranslationPackageStatus.preparing,
+      QuranTranslationPackageStatus.installing,
+    }.contains(_status)) {
+      return false;
+    }
     if (isInstalled) return true;
     _publish(status: QuranTranslationPackageStatus.downloading, progress: 0);
     try {
       await store.install(
         spec,
         downloader,
+        onPhase: (phase) {
+          _publish(
+            status: switch (phase) {
+              QuranContentPackPhase.downloading =>
+                QuranTranslationPackageStatus.downloading,
+              QuranContentPackPhase.verifying =>
+                QuranTranslationPackageStatus.verifying,
+              QuranContentPackPhase.preparing =>
+                QuranTranslationPackageStatus.preparing,
+              QuranContentPackPhase.installing =>
+                QuranTranslationPackageStatus.installing,
+            },
+          );
+        },
         onProgress: (value) {
           if (_disposed) return;
           _progress = value;

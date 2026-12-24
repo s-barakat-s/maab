@@ -229,7 +229,7 @@ final class _ResearchRuntimeError extends StatelessWidget {
                   '$error',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontFamily: AppFonts.outfit,
+                    fontFamily: AppFonts.secondary,
                     color: context.appColors.textSecondary,
                   ),
                 ),

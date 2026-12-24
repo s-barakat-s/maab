@@ -148,34 +148,34 @@ void main() {
     );
   });
 
-  group('HomeScreen Daily Wird UI', () {
+  group('Daily Wird feature screen UI', () {
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
       await DailyWirdRepository.instance.initialize();
     });
 
-    Widget createTestHome() => MaterialApp(
+    Widget createTestDailyWird() => MaterialApp(
       theme: AppTheme.light(),
       builder: (context, child) => Directionality(
         textDirection: TextDirection.rtl,
         child: child ?? const SizedBox.shrink(),
       ),
-      home: Scaffold(
-        body: HomeScreen(onOpenTasbeeh: () {}, onOpenAdhkar: (_) async {}),
-      ),
+      home: Scaffold(body: DailyWirdFeatureScreen(onOpenAdhkar: (_) async {})),
     );
 
     testWidgets(
       'Tapping incomplete base task shows confirmation dialog, tapping completed task unchecks immediately',
       (tester) async {
-        await tester.pumpWidget(createTestHome());
+        await tester.pumpWidget(createTestDailyWird());
         await tester.pumpAndSettle();
 
         // Tap on morning_adhkar row (أذكار الصباح)
         final completeActions = find.bySemanticsLabel('تسجيل منجز');
-        for (var attempt = 0;
-            attempt < 6 && completeActions.evaluate().isEmpty;
-            attempt += 1) {
+        for (
+          var attempt = 0;
+          attempt < 6 && completeActions.evaluate().isEmpty;
+          attempt += 1
+        ) {
           await tester.drag(
             find.byType(Scrollable).first,
             const Offset(0, -200),

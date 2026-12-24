@@ -48,7 +48,7 @@ class RadioScreenShell extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontFamily: AppFonts.display,
+                      fontFamily: AppFonts.primary,
                       color: colors.textPrimary,
                       fontSize: 25,
                       height: 1.05,

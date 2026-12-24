@@ -367,7 +367,7 @@ class _BrandPlaque extends StatelessWidget {
                 'مَآب',
                 maxLines: 1,
                 style: TextStyle(
-                  fontFamily: AppFonts.display,
+                  fontFamily: AppFonts.primary,
                   color: tokens.cabinetBottom,
                   fontSize: height * .53,
                   height: 1,

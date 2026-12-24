@@ -8,7 +8,7 @@ class TasbeehCounterLogic {
     final targetCount = state.targetCount;
     final sessions = Map<String, int>.from(state.sessionCounts);
 
-    if (targetCount == null || targetCount <= 0) {
+    if (state.continuousSession || targetCount == null || targetCount <= 0) {
       final nextCurrent = state.currentCount + 1;
       sessions[state.selectedDhikrId] = nextCurrent;
       return state.copyWith(

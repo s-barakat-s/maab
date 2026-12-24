@@ -87,9 +87,16 @@ flutter:
 
   # To add assets to your application, add an assets section, like this:
   assets:
+    - assets/adhkar_horizon/
+    - assets/data/duas/
+    - assets/adhkar_horizon/
+    - assets/data/duas/
+    - assets/tasbeeh/
+    - assets/fonts/mushaf/
     - assets/image/home/
     - assets/image/home/days/
     - assets/branding/
+    - assets/image/quran/surah_header.png
     - assets/icons/svg/
     - assets/data/adhkar/
     - assets/data/adhkar/normalized/
@@ -124,6 +131,8 @@ flutter:
     # - assets/image/zekr/ocean_zekr_dark.png
 
   shaders:
+    - shaders/horizon.frag
+    - shaders/horizon.frag
     - assets/shaders/qpc_tajweed_dark.frag
 
   #   - images/a_dot_burr.jpeg
@@ -141,12 +150,17 @@ flutter:
   # list giving the asset and other descriptors for the font. For
   # example:
   fonts:
-    - family: ArefRuqaa
+    - family: Outfit
       fonts:
-        - asset: assets/fonts/Aref_Ruqaa/ArefRuqaa-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/Aref_Ruqaa/ArefRuqaa-Bold.ttf
-          weight: 700
+        - asset: assets/fonts/Outfit/Outfit-VariableFont_wght.ttf
+
+    - family: Outfit
+      fonts:
+        - asset: assets/fonts/Outfit/Outfit-VariableFont_wght.ttf
+
+    - family: MaabQpcSurahName
+      fonts:
+        - asset: assets/fonts/QpcSurahName/surah-name-v4.ttf
 
     - family: Amiri
       fonts:
@@ -205,18 +219,6 @@ flutter:
         - asset: assets/fonts/thmanyah/serif_text/thmanyahseriftext-Black.otf
           weight: 900
 
-    - family: Outfit
-      fonts:
-        - asset: assets/fonts/Outfit/static/Outfit-Regular.ttf
-          weight: 400
-        - asset: assets/fonts/Outfit/static/Outfit-Medium.ttf
-          weight: 500
-        - asset: assets/fonts/Outfit/static/Outfit-SemiBold.ttf
-          weight: 600
-        - asset: assets/fonts/Outfit/static/Outfit-Bold.ttf
-          weight: 700
-        - asset: assets/fonts/Outfit/static/Outfit-Black.ttf
-          weight: 900
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package

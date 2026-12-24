@@ -79,10 +79,7 @@ class RadioCollectionDetailScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _addStations(
-    BuildContext context,
-    RadioCollection collection,
-  ) {
+  Future<void> _addStations(BuildContext context, RadioCollection collection) {
     return showRadioStationPickerSheet(
       context: context,
       scope: scope,
@@ -195,76 +192,86 @@ class RadioCollectionDetailScreen extends StatelessWidget {
         ],
         body: collection.stationIds.isEmpty
             ? _CollectionDetailEmpty(
-              collectionName: collection.name,
-              onAdd: () => unawaited(_addStations(context, collection)),
-              onBrowse: onBrowse,
-            )
+                collectionName: collection.name,
+                onAdd: () => unawaited(_addStations(context, collection)),
+                onBrowse: onBrowse,
+              )
             : Column(
                 children: [
                   _CollectionHeader(collection: collection),
                   Expanded(
                     child: ReorderableListView.builder(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 36),
-                buildDefaultDragHandles: false,
-                onReorderItem: (oldIndex, newIndex) =>
-                    unawaited(_reorder(context, collection, oldIndex, newIndex)),
-                itemCount: collection.stationIds.length,
-                proxyDecorator: (child, index, animation) => Material(
-                  borderRadius: BorderRadius.circular(18),
-                  elevation: 4,
-                  child: child,
-                ),
-                itemBuilder: (context, index) {
-                  final id = collection.stationIds[index];
-                  final station = repository.stationById(id);
-                  // Whole-row long-press drag plus the accessible move
-                  // buttons below.
-                  return ReorderableDragStartListener(
-                    key: ValueKey('radio-collection-item-$id'),
-                    index: index,
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: [
-                          Expanded(
-                            child: station == null
-                                ? _UnavailableMember(
-                                    onRemove: () => unawaited(
-                                      _removeStation(context, collection, id),
-                                    ),
-                                  )
-                                : RadioStationTile(
-                                    scope: scope,
-                                    station: station,
-                                    tuningScope: stations,
-                                    scopeLabel: collection.name,
-                                  ),
-                          ),
-                          _MemberMoveColumn(
-                            canMoveUp: index > 0,
-                            canMoveDown:
-                                index < collection.stationIds.length - 1,
-                            onMoveUp: () => unawaited(
-                              _reorder(context, collection, index, index - 1),
-                            ),
-                            onMoveDown: () => unawaited(
-                              _reorder(
-                                context,
-                                collection,
-                                index,
-                                index + 1,
-                              ),
-                            ),
-                            onRemove: () => unawaited(
-                              _removeStation(context, collection, id),
-                            ),
-                          ),
-                        ],
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 36),
+                      buildDefaultDragHandles: false,
+                      onReorderItem: (oldIndex, newIndex) => unawaited(
+                        _reorder(context, collection, oldIndex, newIndex),
                       ),
-                    ),
-                  );
-                },
+                      itemCount: collection.stationIds.length,
+                      proxyDecorator: (child, index, animation) => Material(
+                        borderRadius: BorderRadius.circular(18),
+                        elevation: 4,
+                        child: child,
+                      ),
+                      itemBuilder: (context, index) {
+                        final id = collection.stationIds[index];
+                        final station = repository.stationById(id);
+                        // Whole-row long-press drag plus the accessible move
+                        // buttons below.
+                        return ReorderableDragStartListener(
+                          key: ValueKey('radio-collection-item-$id'),
+                          index: index,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.center,
+                              children: [
+                                Expanded(
+                                  child: station == null
+                                      ? _UnavailableMember(
+                                          onRemove: () => unawaited(
+                                            _removeStation(
+                                              context,
+                                              collection,
+                                              id,
+                                            ),
+                                          ),
+                                        )
+                                      : RadioStationTile(
+                                          scope: scope,
+                                          station: station,
+                                          tuningScope: stations,
+                                          scopeLabel: collection.name,
+                                        ),
+                                ),
+                                _MemberMoveColumn(
+                                  canMoveUp: index > 0,
+                                  canMoveDown:
+                                      index < collection.stationIds.length - 1,
+                                  onMoveUp: () => unawaited(
+                                    _reorder(
+                                      context,
+                                      collection,
+                                      index,
+                                      index - 1,
+                                    ),
+                                  ),
+                                  onMoveDown: () => unawaited(
+                                    _reorder(
+                                      context,
+                                      collection,
+                                      index,
+                                      index + 1,
+                                    ),
+                                  ),
+                                  onRemove: () => unawaited(
+                                    _removeStation(context, collection, id),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -320,7 +327,7 @@ class _CollectionHeader extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontFamily: AppFonts.display,
+                    fontFamily: AppFonts.primary,
                     fontSize: 24,
                     height: 1.15,
                     fontWeight: FontWeight.w700,
@@ -375,36 +382,36 @@ class _MemberMoveColumn extends StatelessWidget {
       child: SizedBox(
         width: 80,
         child: Wrap(
-      children: [
-        SizedBox.square(
-          dimension: 38,
-          child: IconButton(
-            tooltip: 'نقل لأعلى',
-            onPressed: canMoveUp ? onMoveUp : null,
-            iconSize: 18,
-            icon: const Icon(Icons.arrow_upward_rounded),
-          ),
-        ),
-        SizedBox.square(
-          dimension: 38,
-          child: IconButton(
-            tooltip: 'نقل لأسفل',
-            onPressed: canMoveDown ? onMoveDown : null,
-            iconSize: 18,
-            icon: const Icon(Icons.arrow_downward_rounded),
-          ),
-        ),
-        SizedBox.square(
-          dimension: 38,
-          child: IconButton(
-            tooltip: 'إزالة من المجموعة',
-            onPressed: onRemove,
-            iconSize: 18,
-            color: colors.textSecondary,
-            icon: const Icon(Icons.remove_circle_outline_rounded),
-          ),
-        ),
-      ],
+          children: [
+            SizedBox.square(
+              dimension: 38,
+              child: IconButton(
+                tooltip: 'نقل لأعلى',
+                onPressed: canMoveUp ? onMoveUp : null,
+                iconSize: 18,
+                icon: const Icon(Icons.arrow_upward_rounded),
+              ),
+            ),
+            SizedBox.square(
+              dimension: 38,
+              child: IconButton(
+                tooltip: 'نقل لأسفل',
+                onPressed: canMoveDown ? onMoveDown : null,
+                iconSize: 18,
+                icon: const Icon(Icons.arrow_downward_rounded),
+              ),
+            ),
+            SizedBox.square(
+              dimension: 38,
+              child: IconButton(
+                tooltip: 'إزالة من المجموعة',
+                onPressed: onRemove,
+                iconSize: 18,
+                color: colors.textSecondary,
+                icon: const Icon(Icons.remove_circle_outline_rounded),
+              ),
+            ),
+          ],
         ),
       ),
     );

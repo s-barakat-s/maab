@@ -293,9 +293,7 @@ class _StationGridCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
-                  active
-                      ? Icons.graphic_eq_rounded
-                      : Icons.play_arrow_rounded,
+                  active ? Icons.graphic_eq_rounded : Icons.play_arrow_rounded,
                   color: tokens.outsideCabinet,
                   size: 27,
                 ),
@@ -314,7 +312,9 @@ class _StationGridCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 5),
                 Text(
-                  station.country ?? station.riwayahName ?? station.category.arabicLabel,
+                  station.country ??
+                      station.riwayahName ??
+                      station.category.arabicLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(
@@ -329,7 +329,6 @@ class _StationGridCard extends StatelessWidget {
     },
   );
 }
-
 
 /// Editorial cover band for the category: its procedural artwork with
 /// the category title set on the cover.
@@ -380,7 +379,7 @@ class _CategoryHero extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
-                        fontFamily: AppFonts.display,
+                        fontFamily: AppFonts.primary,
                         color: Color(0xFFF6F1E0),
                         fontSize: 26,
                         height: 1.25,

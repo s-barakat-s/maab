@@ -66,60 +66,63 @@ class _JourneyScreenState extends State<JourneyScreen>
     return Scaffold(
       backgroundColor: Colors.transparent,
       body: SafeArea(
-      bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 26, 20, 30),
-        children: [
-          const Text(
-            'رحلتي',
-            style: TextStyle(
-              fontFamily: AppFonts.display,
-              fontSize: 36,
-              fontWeight: FontWeight.w700,
+        bottom: false,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 26, 20, 30),
+          children: [
+            const Text(
+              'رحلتي',
+              style: TextStyle(
+                fontFamily: AppFonts.primary,
+                fontSize: 36,
+                fontWeight: FontWeight.w700,
+              ),
             ),
-          ),
-          const SizedBox(height: 5),
-          Text(
-            'استمر ولو بالقليل، فالثبات يصنع الأثر',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyLarge?.copyWith(color: colors.secondaryText),
-          ),
-          const SizedBox(height: 24),
-          _JourneyHero(
-            current: _store.currentStreak,
-            longest: _store.longestStreak,
-            weekCompleted: weekCompleted,
-          ),
-          const SizedBox(height: 30),
-          _SectionHeader(title: 'اتساق الشهر', trailing: _monthName(now.month)),
-          const SizedBox(height: 14),
-          _MonthlyCalendar(
-            store: _store,
-            month: now,
-            onDayTap: _showDayDetails,
-          ),
-          const SizedBox(height: 30),
-          const _SectionHeader(title: 'هذا الأسبوع'),
-          const SizedBox(height: 14),
-          _WeekConsistency(store: _store, start: weekStart),
-          const SizedBox(height: 10),
-          Text(
-            '${ArabicNumerals.integer(weekCompleted)} من ${ArabicNumerals.integer(7)} أيام مكتملة',
-            style: Theme.of(
-              context,
-            ).textTheme.bodyMedium?.copyWith(color: colors.secondaryText),
-          ),
-          const SizedBox(height: 30),
-          const _SectionHeader(title: 'ملخص الشهر'),
-          const SizedBox(height: 14),
-          _MonthlySummary(store: _store, month: now),
-          const SizedBox(height: 30),
-          const _SectionHeader(title: 'محطات'),
-          const SizedBox(height: 14),
-          _Milestones(store: _store),
-        ],
-      ),
+            const SizedBox(height: 5),
+            Text(
+              'استمر ولو بالقليل، فالثبات يصنع الأثر',
+              style: Theme.of(
+                context,
+              ).textTheme.bodyLarge?.copyWith(color: colors.secondaryText),
+            ),
+            const SizedBox(height: 24),
+            _JourneyHero(
+              current: _store.currentStreak,
+              longest: _store.longestStreak,
+              weekCompleted: weekCompleted,
+            ),
+            const SizedBox(height: 30),
+            _SectionHeader(
+              title: 'اتساق الشهر',
+              trailing: _monthName(now.month),
+            ),
+            const SizedBox(height: 14),
+            _MonthlyCalendar(
+              store: _store,
+              month: now,
+              onDayTap: _showDayDetails,
+            ),
+            const SizedBox(height: 30),
+            const _SectionHeader(title: 'هذا الأسبوع'),
+            const SizedBox(height: 14),
+            _WeekConsistency(store: _store, start: weekStart),
+            const SizedBox(height: 10),
+            Text(
+              '${ArabicNumerals.integer(weekCompleted)} من ${ArabicNumerals.integer(7)} أيام مكتملة',
+              style: Theme.of(
+                context,
+              ).textTheme.bodyMedium?.copyWith(color: colors.secondaryText),
+            ),
+            const SizedBox(height: 30),
+            const _SectionHeader(title: 'ملخص الشهر'),
+            const SizedBox(height: 14),
+            _MonthlySummary(store: _store, month: now),
+            const SizedBox(height: 30),
+            const _SectionHeader(title: 'محطات'),
+            const SizedBox(height: 14),
+            _Milestones(store: _store),
+          ],
+        ),
       ),
     );
   }

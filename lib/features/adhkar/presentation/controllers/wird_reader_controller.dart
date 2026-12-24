@@ -54,6 +54,8 @@ class WirdReaderController extends ChangeNotifier {
 
   bool get isLoading => _isLoading;
   bool get isTransitioning => _isTransitioning;
+  bool get needsDayRefresh =>
+      _activeDayKey != AdhkarProgressRepository.localDayKey(DateTime.now());
   bool get isComplete => _completedStepIds.length >= total;
 
   bool get canUndo => _undoStack.isNotEmpty && !_isTransitioning;
@@ -138,7 +140,9 @@ class WirdReaderController extends ChangeNotifier {
   }) async {
     if (_isTransitioning || isComplete || isItemCompleted(itemId)) return;
 
-    await resumeIfDayChanged();
+    if (_activeDayKey != AdhkarProgressRepository.localDayKey(DateTime.now())) {
+      await resumeIfDayChanged();
+    }
 
     if (isComplete || isItemCompleted(itemId)) return;
 
@@ -250,6 +254,42 @@ class WirdReaderController extends ChangeNotifier {
   }
 
   Future<void> undoStep() => undo();
+
+  /// Browsing never completes or consumes a repetition. The same stable IDs
+  /// and per-item remaining counts remain authoritative in every reader mode.
+  Future<void> selectItem(String itemId) async {
+    if (_isTransitioning || _isLoading) return;
+    await resumeIfDayChanged();
+    final selected = category.items.indexWhere((item) => item.id == itemId);
+    if (selected < 0 || isItemCompleted(itemId)) return;
+    _index = selected;
+    _remaining = remainingFor(itemId);
+    _notifyIfActive();
+    await _persist(_progressForSession());
+  }
+
+  /// Repeat only this visible step. Historical Daily Wird completion remains
+  /// sticky, and all other completed/partial steps retain their progress.
+  Future<void> restartItem(String itemId) async {
+    if (_isTransitioning || _isLoading) return;
+    await resumeIfDayChanged();
+    final selected = category.items.indexWhere((item) => item.id == itemId);
+    if (selected < 0) return;
+    _undoStack.add(
+      ReaderUndoSnapshot(
+        index: _index,
+        remaining: _remaining,
+        completedStepIds: {..._completedStepIds},
+        remainingCounts: {..._remainingCounts},
+      ),
+    );
+    _completedStepIds = {..._completedStepIds}..remove(itemId);
+    _remainingCounts[itemId] = category.items[selected].repeatCount;
+    _index = selected;
+    _remaining = remainingFor(itemId);
+    _notifyIfActive();
+    await _persist(_progressForSession());
+  }
 
   Future<void> restart() async {
     await _progressRepository.clear(category.id);

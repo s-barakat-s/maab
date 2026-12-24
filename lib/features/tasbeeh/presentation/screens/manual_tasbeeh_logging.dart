@@ -101,7 +101,7 @@ class _ManualTasbeehEntrySheetState extends State<ManualTasbeehEntrySheet> {
                 Text(
                   widget.initialCount == null ? 'تسجيل ذكر' : 'تعديل التسجيل',
                   style: const TextStyle(
-                    fontFamily: AppFonts.display,
+                    fontFamily: AppFonts.primary,
                     fontSize: 27,
                     fontWeight: FontWeight.w700,
                   ),
@@ -115,7 +115,10 @@ class _ManualTasbeehEntrySheetState extends State<ManualTasbeehEntrySheet> {
                     for (final phrase in widget.phrases)
                       DropdownMenuItem(
                         value: phrase,
-                        child: Text(phrase.text, overflow: TextOverflow.ellipsis),
+                        child: Text(
+                          phrase.text,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                   ],
                   onChanged: (phrase) {
@@ -145,9 +148,7 @@ class _ManualTasbeehEntrySheetState extends State<ManualTasbeehEntrySheet> {
                 FilledButton(
                   onPressed: _submit,
                   child: Text(
-                    widget.initialCount == null
-                        ? 'إضافة للسجل'
-                        : 'حفظ التعديل',
+                    widget.initialCount == null ? 'إضافة للسجل' : 'حفظ التعديل',
                   ),
                 ),
                 if (widget.onOpenHistory != null) ...[
@@ -242,9 +243,7 @@ class _ManualTasbeehHistoryScreenState
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          completed
-              ? 'تم حفظ التعديل وإكمال المهمة'
-              : 'تم حفظ التعديل',
+          completed ? 'تم حفظ التعديل وإكمال المهمة' : 'تم حفظ التعديل',
         ),
       ),
     );

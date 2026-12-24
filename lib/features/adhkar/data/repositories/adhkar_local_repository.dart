@@ -14,7 +14,14 @@ abstract final class AdhkarLocalRepository {
     final custom = await CustomAdhkarCollectionsRepository.instance.load();
     return [
       ...builtIn,
-      ...custom.map((collection) => collection.toAdhkarCategory()),
+      ...custom.map(
+        (collection) => collection.toAdhkarCategory(
+          source: {
+            for (final category in canonical)
+              for (final item in category.items) item.id: item,
+          },
+        ),
+      ),
     ];
   }
 
@@ -33,7 +40,12 @@ abstract final class AdhkarLocalRepository {
 
     final custom = await CustomAdhkarCollectionsRepository.instance.load();
     final customCollection = custom.where((item) => item.id == id).firstOrNull;
-    return customCollection?.toAdhkarCategory();
+    return customCollection?.toAdhkarCategory(
+      source: {
+        for (final category in canonical)
+          for (final item in category.items) item.id: item,
+      },
+    );
   }
 
   static Future<AdhkarCategory> _applyOverrides(AdhkarCategory category) async {

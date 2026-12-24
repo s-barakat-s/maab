@@ -101,7 +101,7 @@ final class DevResearchQpcV4Runtime {
       QuranPerformanceTrace.index('static-metadata-ready');
       QuranPerformanceTrace.preparation('static-metadata-ready');
       translationController = QuranTranslationController(
-        spec: rowwadEnglishTranslation,
+        spec: rowwadEnglishDownloadTranslation,
         store: QuranTranslationStore(),
         downloader: const HttpQuranTranslationDownloadClient(),
       );

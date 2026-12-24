@@ -1,0 +1,28 @@
+{
+  "model": "nvidia/stt_ar_fastconformer_hybrid_large_pcd_v1.0",
+  "upstream_url": "https://huggingface.co/nvidia/stt_ar_fastconformer_hybrid_large_pcd_v1.0",
+  "export_repository": "Synthesium/quran-recitation-v2-onnx",
+  "export_revision": "a2149afb6250be65f3d2404ec303ccff23f6bec7",
+  "export_subdirectory": "fastconformer-ar-transducer",
+  "license": "CC-BY-4.0",
+  "attribution": "NVIDIA; RNNT branch exported and MatMul weights quantized per-channel by the fuKhushu project. Research/debug only.",
+  "identity_evidence": "Pinned LICENSE and encoder ONNX metadata identify the NVIDIA checkpoint; hashes match repository LFS objects. Numerical equivalence to the original NeMo weights has not been independently established.",
+  "model_type": "nemo_transducer",
+  "sample_rate": 16000,
+  "feature_dim": 80,
+  "files": [
+    {"name": "encoder.int8.onnx", "size": 172433955, "sha256": "583d152c5bfd7dbfaa573319043fed4f1ef448add3f769d31b3dddf31e4e533f"},
+    {"name": "decoder.int8.onnx", "size": 15753636, "sha256": "9ee2286747a5bd5cfeb1808af7eca42a763cd057e1ebb78cb3cb93a48e559a90"},
+    {"name": "joiner.int8.onnx", "size": 1419720, "sha256": "5015e28f1ea3b8b56d25212a69629d7e49d750ce2a56d181dbd53a23b3b5dec2"},
+    {"name": "tokens.txt", "size": 12858, "sha256": "9b938381a19a69bb279cdcfc299419f25a049ea1de192e0d10317274a0f20074"},
+    {"name": "LICENSE", "size": 19165, "sha256": "9bed03bff0812a19d50c0f0e542334cece74321bc44c4ef9007da9707973f5a8"}
+  ],
+  "runtime": {
+    "version": "2.0.4",
+    "filename": "sherpa-onnx-2.0.4.aar",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-2.0.4.aar",
+    "size": 58117176,
+    "sha256": "1a0408dd0b315e20c2f7a340476c56e5581e923f44e0dc38e9f7750640905efc",
+    "license": "Apache-2.0; bundled ONNX Runtime MIT"
+  }
+}

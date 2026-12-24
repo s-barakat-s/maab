@@ -40,7 +40,7 @@ class _JourneyHero extends StatelessWidget {
           Text(
             'يومًا متواصلًا',
             style: TextStyle(
-              fontFamily: AppFonts.display,
+              fontFamily: AppFonts.expressive,
               color: colors.onPrimary,
               fontSize: 24,
               fontWeight: FontWeight.w700,
@@ -91,10 +91,7 @@ class _HeroDetail extends StatelessWidget {
       const SizedBox(height: 3),
       Text(
         label,
-        style: TextStyle(
-          color: context.appColors.onPrimaryMuted,
-          fontSize: 12,
-        ),
+        style: TextStyle(color: context.appColors.onPrimaryMuted, fontSize: 12),
       ),
     ],
   );
@@ -111,7 +108,7 @@ class _SectionHeader extends StatelessWidget {
         child: Text(
           title,
           style: const TextStyle(
-            fontFamily: AppFonts.display,
+            fontFamily: AppFonts.primary,
             fontSize: 25,
             fontWeight: FontWeight.w700,
           ),

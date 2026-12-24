@@ -211,7 +211,7 @@ class _AdhkarHubHeroState extends State<AdhkarHubHero>
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontFamily: AppFonts.display,
+                      fontFamily: AppFonts.expressive,
                       color: foreground,
                       fontSize: 32,
                       height: 1.15,

@@ -1,0 +1,33 @@
+{
+  "resourceId": "tafsir.saadi.ar",
+  "contentType": "tafsir",
+  "languageCode": "ar",
+  "title": "تيسير الكريم الرحمن في تفسير كلام المنان",
+  "author": "عبد الرحمن بن ناصر السعدي",
+  "sourceName": "Tafsir Center for Quranic Studies",
+  "sourceUri": "https://huggingface.co/datasets/tafsircenter/tafsir-mcp-data",
+  "sourceVersion": "dbbfa77518a724a10e72d8d7fd48d2d36a50fa9e",
+  "sourceRevisionDate": "2026-05-13",
+  "packVersion": "1",
+  "schemaVersion": 1,
+  "license": "CC BY 4.0",
+  "licenseUri": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Tafsir Center for Quranic Studies (https://tafsir.net)",
+  "numberingSystem": "kufi-6236",
+  "ayahCount": 6236,
+  "surahCount": 114,
+  "mapping": "exact source AyahKey",
+  "artifact": "tafsir.saadi.ar-v1.sqlite",
+  "downloadSizeBytes": 14663680,
+  "installedSizeBytes": 14663680,
+  "sha256": "6d845715d4a11c25dca044ed802d4b67ee8c05af30cd0045351803298334c022",
+  "provenance": {
+    "sourceUrl": "https://huggingface.co/datasets/tafsircenter/tafsir-mcp-data/resolve/dbbfa77518a724a10e72d8d7fd48d2d36a50fa9e/quran.db",
+    "sourceSha256": "10e61f615ab5e6a3440e8ecc8ba1dc2273d12cd9048752760fe53a44d191cc27",
+    "sourceSizeBytes": 234352640,
+    "extraction": "tafsir_saadi(sura, aya, tafsir), ordered by AyahKey",
+    "importerVersion": 1,
+    "sqliteVersion": "3.49.1",
+    "changes": "Copied commentary verbatim into the Maab SQLite schema."
+  }
+}

@@ -5,6 +5,7 @@ import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/adhkar/data/repositories/adhkar_local_repository.dart';
 import 'package:tasbeh/features/adhkar/domain/entities/adhkar.dart';
 import 'package:tasbeh/features/adhkar/presentation/widgets/adhkar_category_grid.dart';
+import 'package:tasbeh/features/adhkar/presentation/screens/wird_reader_screen.dart';
 
 void main() {
   testWidgets('category container opens reader and reverses to its tile', (
@@ -55,16 +56,17 @@ void main() {
     expect(find.text('أذكار الصباح'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('adhkar-category-morning')));
-    await _pumpUntilFound(tester, find.byTooltip('رجوع'));
+    await _pumpUntilFound(tester, find.byType(WirdReaderScreen));
     expect(tester.takeException(), isNull);
 
-    expect(find.byTooltip('رجوع'), findsOneWidget);
-    await tester.tap(find.byTooltip('رجوع'));
-    await _pumpUntilAbsent(tester, find.byTooltip('رجوع'));
+    expect(find.byType(WirdReaderScreen), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.binding.handlePopRoute();
+    await _pumpUntilAbsent(tester, find.byType(WirdReaderScreen));
     expect(tester.takeException(), isNull);
     // After the pop completes only the grid tile remains; the reader also
     // shows the category title, so assert on the tile's own widget.
-    expect(find.byTooltip('رجوع'), findsNothing);
+    expect(find.byType(WirdReaderScreen), findsNothing);
     expect(
       find.byKey(const ValueKey('adhkar-category-morning')),
       findsOneWidget,

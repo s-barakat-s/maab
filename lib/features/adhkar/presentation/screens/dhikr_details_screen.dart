@@ -41,7 +41,7 @@ class DhikrDetailsScreen extends StatelessWidget {
                             'تفاصيل الذكر',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontFamily: AppFonts.display,
+                              fontFamily: AppFonts.primary,
                               fontSize: 28,
                               fontWeight: FontWeight.w700,
                             ),
@@ -93,8 +93,8 @@ class DhikrDetailsScreen extends StatelessWidget {
                               child: Text(
                                 item.text,
                                 textAlign: TextAlign.start,
-                                style: const TextStyle(
-                                  fontFamily: AppFonts.reading,
+                                style: TextStyle(
+                                  fontFamily: AppFonts.editorialFor(item.text),
                                   fontSize: 27,
                                   height: 1.95,
                                 ),
@@ -212,7 +212,10 @@ class _DhikrDetailsSection extends StatelessWidget {
               value,
               style: Theme.of(
                 context,
-              ).textTheme.bodyLarge?.copyWith(height: 1.8),
+              ).textTheme.bodyLarge?.copyWith(
+                fontFamily: AppFonts.editorialFor(value),
+                height: 1.8,
+              ),
             ),
           ),
         ],

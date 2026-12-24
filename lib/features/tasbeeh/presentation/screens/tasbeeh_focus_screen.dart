@@ -124,7 +124,11 @@ class _TasbeehFocusBehaviorState extends State<TasbeehFocusBehavior>
 
   void _onPointerMove(PointerMoveEvent event) {
     if (event.pointer != _activePointer || _exiting) return;
-    setState(() => _holdPosition = event.localPosition);
+    if (_holdPosition != null &&
+        (event.localPosition - _holdPosition!).distance > 18) {
+      // A drag cancels both tap counting and the hold-to-exit gesture.
+      _resetHold();
+    }
   }
 
   void _onPointerUp(PointerUpEvent event) {

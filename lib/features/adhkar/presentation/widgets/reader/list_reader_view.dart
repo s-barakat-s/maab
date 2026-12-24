@@ -271,7 +271,7 @@ class _ListDhikrCardState extends State<_ListDhikrCard>
                       widget.item.text,
                       textAlign: TextAlign.start,
                       style: TextStyle(
-                        fontFamily: AppFonts.reading,
+                        fontFamily: AppFonts.editorialFor(widget.item.text),
                         fontSize: _dhikrFontSize(widget.item),
                         height: 1.85,
                       ),

@@ -39,7 +39,7 @@ class RadioSectionHeader extends StatelessWidget {
               Text(
                 title,
                 style: TextStyle(
-                  fontFamily: AppFonts.display,
+                  fontFamily: AppFonts.primary,
                   fontSize: 24,
                   height: 1.15,
                   fontWeight: FontWeight.w700,

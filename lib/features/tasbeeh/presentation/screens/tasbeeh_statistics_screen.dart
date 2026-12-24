@@ -84,12 +84,15 @@ class _TasbeehStatisticsScreenState extends State<TasbeehStatisticsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('إجمالي التسبيح', style: TextStyle(color: colors.textSecondary)),
+                        Text(
+                          'إجمالي التسبيح',
+                          style: TextStyle(color: colors.textSecondary),
+                        ),
                         const SizedBox(height: 8),
                         Text(
                           '${ArabicNumerals.integer(current.total)} مرة',
                           style: TextStyle(
-                            fontFamily: AppFonts.display,
+                            fontFamily: AppFonts.primary,
                             color: colors.textPrimary,
                             fontSize: 36,
                             fontWeight: FontWeight.w700,
@@ -102,7 +105,10 @@ class _TasbeehStatisticsScreenState extends State<TasbeehStatisticsScreen> {
                             previous: previous.total,
                             difference: difference,
                           ),
-                          style: TextStyle(color: colors.textSecondary, height: 1.5),
+                          style: TextStyle(
+                            color: colors.textSecondary,
+                            height: 1.5,
+                          ),
                         ),
                       ],
                     ),
@@ -121,7 +127,10 @@ class _TasbeehStatisticsScreenState extends State<TasbeehStatisticsScreen> {
                     ...current.items.map(
                       (item) => Container(
                         margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
                         decoration: BoxDecoration(
                           color: colors.surface,
                           borderRadius: BorderRadius.circular(16),
@@ -131,7 +140,9 @@ class _TasbeehStatisticsScreenState extends State<TasbeehStatisticsScreen> {
                             Expanded(
                               child: Text(
                                 item.text,
-                                style: const TextStyle(fontWeight: FontWeight.w700),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
                               ),
                             ),
                             Text(
@@ -193,7 +204,9 @@ class _TasbeehStatisticsScreenState extends State<TasbeehStatisticsScreen> {
           start,
           today,
           previousStart,
-          candidateEnd.isAfter(previousMonthEnd) ? previousMonthEnd : candidateEnd,
+          candidateEnd.isAfter(previousMonthEnd)
+              ? previousMonthEnd
+              : candidateEnd,
         );
     }
   }
@@ -227,10 +240,13 @@ class _TasbeehStatisticsScreenState extends State<TasbeehStatisticsScreen> {
         texts[key] = text;
       }
     }
-    final items = counts.entries
-        .map((entry) => _StatsItem(texts[entry.key] ?? entry.key, entry.value))
-        .toList()
-      ..sort((a, b) => b.count.compareTo(a.count));
+    final items =
+        counts.entries
+            .map(
+              (entry) => _StatsItem(texts[entry.key] ?? entry.key, entry.value),
+            )
+            .toList()
+          ..sort((a, b) => b.count.compareTo(a.count));
     return _StatsSummary(items.fold(0, (sum, item) => sum + item.count), items);
   }
 
@@ -249,7 +265,8 @@ class _TasbeehStatisticsScreenState extends State<TasbeehStatisticsScreen> {
     final percentage = (difference / previous) * 100;
     final sign = percentage > 0 ? '+' : '−';
     final absolutePercentage = percentage.abs();
-    final rawPercentage = absolutePercentage == absolutePercentage.roundToDouble()
+    final rawPercentage =
+        absolutePercentage == absolutePercentage.roundToDouble()
         ? absolutePercentage.round().toString()
         : absolutePercentage.toStringAsFixed(1).replaceAll('.', '٫');
     final formattedPercentage = ArabicNumerals.digits(rawPercentage);

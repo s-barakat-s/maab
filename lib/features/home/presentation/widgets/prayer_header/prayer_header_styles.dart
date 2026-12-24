@@ -24,9 +24,7 @@ abstract final class PrayerHeaderStyles {
     FontFeature('swsh', 1),
   ];
 
-  static const outfitNumberFeatures = <FontFeature>[
-    FontFeature.tabularFigures(),
-  ];
+  static const plexNumberFeatures = <FontFeature>[FontFeature.tabularFigures()];
 
   static bool _isLight(BuildContext context) =>
       Theme.of(context).brightness == Brightness.light;
@@ -130,21 +128,21 @@ abstract final class PrayerHeaderStyles {
     fontFeatures: thmanyahDecorativeFeatures,
   );
 
-  // Base Outfit Numeric style
-  static TextStyle outfitNumber({
+  // Base IBM Plex numeric style
+  static TextStyle plexNumber({
     double? fontSize,
     FontWeight? fontWeight,
     Color? color,
     double? height,
     double? letterSpacing,
   }) => TextStyle(
-    fontFamily: AppFonts.outfit,
+    fontFamily: AppFonts.secondary,
     fontSize: fontSize,
     fontWeight: fontWeight,
     color: color,
     height: height,
     letterSpacing: letterSpacing,
-    fontFeatures: outfitNumberFeatures,
+    fontFeatures: plexNumberFeatures,
   );
 
   // Hijri Arabic text/month (General Thmanyah)
@@ -157,14 +155,14 @@ abstract final class PrayerHeaderStyles {
     fontFeatures: thmanyahGeneralFeatures,
   );
 
-  // Numeric portions of Hijri date (Outfit)
+  // Numeric portions of Hijri date (IBM Plex)
   static TextStyle hijriNumber(BuildContext context) => TextStyle(
-    fontFamily: AppFonts.outfit,
+    fontFamily: AppFonts.secondary,
     fontSize: 13.5,
     height: 1.25,
     fontWeight: FontWeight.w500,
     color: primary(context),
-    fontFeatures: outfitNumberFeatures,
+    fontFeatures: plexNumberFeatures,
   );
 
   // "الآن" label (General Thmanyah)
@@ -189,15 +187,15 @@ abstract final class PrayerHeaderStyles {
     fontFeatures: thmanyahDecorativeFeatures,
   );
 
-  // Large current prayer time (Outfit)
+  // Large current prayer time (IBM Plex)
   static TextStyle currentTime(BuildContext context) => TextStyle(
-    fontFamily: AppFonts.outfit,
+    fontFamily: AppFonts.secondary,
     fontSize: 59,
     height: .88,
     fontWeight: FontWeight.w700,
     letterSpacing: -1,
     color: primary(context),
-    fontFeatures: outfitNumberFeatures,
+    fontFeatures: plexNumberFeatures,
   );
 
   // Period: AM/PM or ص/م (General Thmanyah)
@@ -235,10 +233,10 @@ abstract final class PrayerHeaderStyles {
         fontFeatures: thmanyahDecorativeFeatures,
       );
 
-  // The 5 prayer times in strip (Outfit)
+  // The 5 prayer times in strip (IBM Plex)
   static TextStyle prayerTime(BuildContext context, {required bool active}) =>
       TextStyle(
-        fontFamily: AppFonts.outfit,
+        fontFamily: AppFonts.secondary,
         fontSize: 11.5,
         height: 1.15,
         fontWeight: active ? FontWeight.w700 : FontWeight.w500,
@@ -247,7 +245,7 @@ abstract final class PrayerHeaderStyles {
             : _isRafiqiLight(context)
             ? context.appColors.secondary
             : context.appColors.textSecondary,
-        fontFeatures: outfitNumberFeatures,
+        fontFeatures: plexNumberFeatures,
       );
 
   // Mixed Arabic + Numbers parser for Text.rich

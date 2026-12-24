@@ -1,3 +1,6 @@
+import 'package:tasbeh/features/tasbeeh/presentation/painters/misbaha_assets.dart';
+import 'package:tasbeh/features/adhkar_strand/data/mushaf_fonts.dart';
+import 'package:tasbeh/features/adhkar_strand/presentation/widgets/dhikr_text.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -10,6 +13,11 @@ import 'package:tasbeh/features/adhkar/presentation/screens/dhikr_details_screen
 import 'package:tasbeh/features/adhkar/presentation/screens/wird_reader_screen.dart';
 import 'package:tasbeh/features/daily_wird/data/repositories/daily_wird_repository.dart';
 import 'package:tasbeh/features/settings/data/repositories/app_preferences_repository.dart';
+
+Finder dhikrText(String text) => find.byWidgetPredicate(
+  (w) =>
+      (w is Text && w.data == text) || (w is DhikrText && w.step.text == text),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -299,56 +307,58 @@ void main() {
       ),
     );
 
+    Future<void> pumpReader(WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(430, 932));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.runAsync(() async {
+        await MisbahaAssets.load();
+        await MushafFonts.load();
+      });
+      await tester.pumpWidget(createTestApp(testCategory));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+    }
+
     Finder findUndoButton() => find.ancestor(
       of: find.byTooltip('تراجع خطوة'),
       matching: find.byType(IconButton),
     );
 
     testWidgets(
-      'Header shows compact Undo icon in Focus mode; bottom button is removed',
+      'Focus options keep Undo available without a permanent toolbar',
       (tester) async {
-        await tester.pumpWidget(createTestApp(testCategory));
+        await pumpReader(tester);
         await tester.pumpAndSettle();
-
-        // Undo icon exists in header
-        final undoFinder = findUndoButton();
-        expect(undoFinder, findsOneWidget);
-
-        // Old bottom TextButton "تراجع" is removed
-        expect(find.widgetWithText(TextButton, 'تراجع'), findsNothing);
-
-        // Initially disabled
-        IconButton button = tester.widget(undoFinder);
-        expect(button.onPressed, isNull);
-
-        // Tap on card to decrement
-        await tester.tap(find.text('الذكر الأول المسائي'));
+        expect(find.text('تراجع خطوة'), findsNothing);
+        final options = find.byKey(const ValueKey('adhkar-focus-options'));
+        final undo = find.widgetWithText(ListTile, 'تراجع خطوة');
+        await tester.tap(options);
         await tester.pumpAndSettle();
-
-        // Now enabled
-        button = tester.widget(undoFinder);
-        expect(button.onPressed, isNotNull);
-
-        // Tap Undo in header
-        await tester.tap(undoFinder);
+        expect(tester.widget<ListTile>(undo).enabled, isFalse);
+        await tester.tapAt(const Offset(4, 4));
         await tester.pumpAndSettle();
-
-        // Disabled again
-        button = tester.widget(undoFinder);
-        expect(button.onPressed, isNull);
+        await tester.tap(dhikrText('الذكر الأول المسائي'));
+        await tester.pumpAndSettle();
+        await tester.tap(options);
+        await tester.pumpAndSettle();
+        expect(tester.widget<ListTile>(undo).enabled, isTrue);
+        await tester.tap(undo);
+        await tester.pumpAndSettle();
+        expect(find.text('مرتان'), findsOneWidget);
       },
     );
 
     testWidgets('Scenario 3 — Cross-mode Undo between Focus and List', (
       tester,
     ) async {
-      await tester.pumpWidget(createTestApp(testCategory));
+      await pumpReader(tester);
       await tester.pumpAndSettle();
 
       // Tap once in Focus: item-1 remaining becomes 1
-      await tester.tap(find.text('الذكر الأول المسائي'));
+      await tester.tap(dhikrText('الذكر الأول المسائي'));
       await tester.pumpAndSettle();
-      expect(find.text('١ مرة متبقية'), findsOneWidget);
+      expect(find.text('باقي مرة'), findsOneWidget);
 
       // Switch to List mode
       await AppPreferencesRepository.instance.setReaderMode(
@@ -356,8 +366,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('الذكر الأول المسائي'), findsOneWidget);
-      expect(find.text('١ مرة متبقية'), findsOneWidget);
+      expect(dhikrText('الذكر الأول المسائي'), findsOneWidget);
+      expect(find.text('١'), findsWidgets);
 
       // Tap Undo in header while in List mode
       final undoFinder = findUndoButton();
@@ -366,7 +376,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // List mode shows restored 2 remaining
-      expect(find.text('٢ مرات متبقية'), findsOneWidget);
+      expect(find.text('٢'), findsWidgets);
 
       // Switch back to Focus mode
       await AppPreferencesRepository.instance.setReaderMode(
@@ -375,7 +385,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Focus mode also shows restored 2 remaining
-      expect(find.text('٢ مرات متبقية'), findsOneWidget);
+      expect(find.text('مرتان'), findsOneWidget);
     });
 
     testWidgets(
@@ -384,17 +394,21 @@ void main() {
         await AppPreferencesRepository.instance.setReaderMode(
           WirdReaderMode.list,
         );
-        await tester.pumpWidget(createTestApp(testCategory));
+        await pumpReader(tester);
         await tester.pumpAndSettle();
 
         // Tap item-1 twice to finish it
-        await tester.tap(find.text('الذكر الأول المسائي'));
-        await tester.pump();
-        await tester.tap(find.text('الذكر الأول المسائي'));
+        await tester.tap(dhikrText('الذكر الأول المسائي'));
+        // The existing List mode debounce uses wall-clock time.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 150)),
+        );
+        await tester.pump(const Duration(milliseconds: 150));
+        await tester.tap(dhikrText('الذكر الأول المسائي'));
         await tester.pumpAndSettle();
 
         // item-1 disappeared from list
-        expect(find.text('الذكر الأول المسائي'), findsNothing);
+        expect(dhikrText('الذكر الأول المسائي'), findsNothing);
         expect(find.text('الذكر الثاني المسائي'), findsOneWidget);
 
         // Tap Undo in header
@@ -403,23 +417,23 @@ void main() {
         await tester.pumpAndSettle();
 
         // item-1 reappears at canonical position before item-2 with remaining 1
-        expect(find.text('الذكر الأول المسائي'), findsOneWidget);
+        expect(dhikrText('الذكر الأول المسائي'), findsOneWidget);
         expect(find.text('الذكر الثاني المسائي'), findsOneWidget);
-        expect(find.text('١ مرة متبقية'), findsOneWidget);
+        expect(find.text('١'), findsWidgets);
       },
     );
 
     testWidgets(
       'Scenario 6 — Long press details does not affect Undo history',
       (tester) async {
-        await tester.pumpWidget(createTestApp(testCategory));
+        await pumpReader(tester);
         await tester.pumpAndSettle();
 
         // Tap once: remaining becomes 1
-        await tester.tap(find.text('الذكر الأول المسائي'));
+        await tester.tap(dhikrText('الذكر الأول المسائي'));
         await tester.pumpAndSettle();
 
-        final origin = find.text('الذكر الأول المسائي');
+        final origin = dhikrText('الذكر الأول المسائي');
         expect(origin, findsOneWidget);
 
         // Long press to open details
@@ -436,15 +450,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Undo button is still enabled and works
-        final undoFinder = findUndoButton();
-        final IconButton button = tester.widget(undoFinder);
-        expect(button.onPressed, isNotNull);
-
-        await tester.tap(undoFinder);
+        await tester.tap(find.byKey(const ValueKey('adhkar-focus-options')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('تراجع خطوة'));
         await tester.pumpAndSettle();
 
-        expect(find.text('٢ مرات متبقية'), findsOneWidget);
+        expect(find.text('مرتان'), findsOneWidget);
       },
     );
 
@@ -454,7 +465,7 @@ void main() {
       await AppPreferencesRepository.instance.setReaderMode(
         WirdReaderMode.reading,
       );
-      await tester.pumpWidget(createTestApp(testCategory));
+      await pumpReader(tester);
       await tester.pumpAndSettle();
 
       // Reading mode keeps the shared header layout stable but must not expose

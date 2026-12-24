@@ -11,6 +11,7 @@ class TasbeehState {
     required this.selectedDhikrId,
     required this.selectedDhikrText,
     required this.sessionCounts,
+    this.continuousSession = false,
   });
 
   factory TasbeehState.initial() {
@@ -23,13 +24,16 @@ class TasbeehState {
       selectedDhikrId: TasbeehPhrase.defaultPhrases.first.id,
       selectedDhikrText: TasbeehPhrase.defaultPhrases.first.text,
       sessionCounts: const {},
+      continuousSession: true,
     );
   }
 
   factory TasbeehState.fromJson(Map<String, Object?> json) {
-    final selectedId = json['selectedDhikrId'] as String? ??
+    final selectedId =
+        json['selectedDhikrId'] as String? ??
         TasbeehPhrase.defaultPhrases.first.id;
-    final selectedText = json['selectedDhikrText'] as String? ??
+    final selectedText =
+        json['selectedDhikrText'] as String? ??
         TasbeehPhrase.builtInById(selectedId).text;
     final rawSessions = json['sessionCounts'];
     final Map<String, int> sessions = rawSessions is Map
@@ -47,6 +51,7 @@ class TasbeehState {
       selectedDhikrId: selectedId,
       selectedDhikrText: selectedText,
       sessionCounts: sessions,
+      continuousSession: json['continuousSession'] as bool? ?? false,
     ).forCurrentDay();
   }
 
@@ -64,6 +69,10 @@ class TasbeehState {
   final String selectedDhikrId;
   final String selectedDhikrText;
   final Map<String, int> sessionCounts;
+
+  /// Opt-in compatibility flag. Legacy snapshots retain their cycle mode and
+  /// counts; the redesigned experience enables unbounded sessions explicitly.
+  final bool continuousSession;
 
   int? get targetCount {
     return switch (targetMode) {
@@ -85,6 +94,7 @@ class TasbeehState {
       'selectedDhikrId': selectedDhikrId,
       'selectedDhikrText': selectedDhikrText,
       'sessionCounts': sessionCounts,
+      'continuousSession': continuousSession,
     };
   }
 
@@ -97,6 +107,7 @@ class TasbeehState {
     String? selectedDhikrId,
     String? selectedDhikrText,
     Map<String, int>? sessionCounts,
+    bool? continuousSession,
   }) {
     return TasbeehState(
       currentCount: currentCount ?? this.currentCount,
@@ -107,6 +118,7 @@ class TasbeehState {
       selectedDhikrId: selectedDhikrId ?? this.selectedDhikrId,
       selectedDhikrText: selectedDhikrText ?? this.selectedDhikrText,
       sessionCounts: sessionCounts ?? this.sessionCounts,
+      continuousSession: continuousSession ?? this.continuousSession,
     );
   }
 

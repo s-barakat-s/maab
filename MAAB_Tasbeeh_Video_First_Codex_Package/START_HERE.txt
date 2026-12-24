@@ -1,0 +1,9 @@
+MAAB Tasbeeh — video-first implementation package
+
+1. Extract the ZIP into the Flutter project root (preserving paths).
+2. Open CODEX_PROMPT_VIDEO_FIRST.md and send its contents to Codex.
+3. PRIMARY reference: docs/design/tasbeeh_adhkar/09_tasbeeh_animation_reference.mp4.
+4. SECONDARY implementation starter: docs/design/tasbeeh_adhkar/10_tasbeeh_animation_prototype.dart.
+5. Existing screenshots 01–08 are UI references.
+
+The Dart file is NOT a final design and must NOT override the video.

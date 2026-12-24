@@ -75,6 +75,13 @@ final class AudioSessionCoordinator {
 
   Future<void> initialize() => _initialization ??= _initialize();
 
+  /// Explicit capture takeover must not retain an interruption auto-resume.
+  Future<void> stopForMicrophoneCapture() async {
+    _pendingAutoResume = null;
+    await _pauseInFlight;
+    await _playback.stop();
+  }
+
   Future<void> _initialize() async {
     await _session.configureForSpokenAudio();
     if (_disposed) return;

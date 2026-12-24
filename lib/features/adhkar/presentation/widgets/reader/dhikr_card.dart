@@ -59,8 +59,8 @@ class _DhikrCard extends StatelessWidget {
                         Text(
                           item.text,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            fontFamily: AppFonts.reading,
+                          style: TextStyle(
+                            fontFamily: AppFonts.editorialFor(item.text),
                             height: 1.85,
                             fontWeight: FontWeight.w400,
                           ).copyWith(fontSize: _dhikrFontSize(item)),

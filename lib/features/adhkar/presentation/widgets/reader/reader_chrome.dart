@@ -34,7 +34,7 @@ class _CompletionState extends StatelessWidget {
             const Text(
               'تم وردك',
               style: TextStyle(
-                fontFamily: AppFonts.display,
+                fontFamily: AppFonts.primary,
                 fontSize: 34,
                 fontWeight: FontWeight.w700,
               ),
@@ -169,7 +169,7 @@ class _MorphingReaderHeader extends StatelessWidget {
                               maxLines: 1,
                               textAlign: TextAlign.center,
                               style: TextStyle(
-                                fontFamily: AppFonts.display,
+                                fontFamily: AppFonts.primary,
                                 color: foreground,
                                 fontSize: 22,
                                 fontWeight: FontWeight.w700,

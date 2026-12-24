@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
@@ -6,6 +8,8 @@ import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
 import 'package:tasbeh/features/quran/domain/translations/quran_translation.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_source_selector.dart';
+import 'package:tasbeh/features/quran/presentation/quran_translation_download_sheet.dart';
 import 'package:tasbeh/features/quran/presentation/uthmanic_ayah_text.dart';
 
 final class QuranTranslationDetailsScreen extends StatefulWidget {
@@ -29,16 +33,19 @@ final class _QuranTranslationDetailsScreenState
     extends State<QuranTranslationDetailsScreen> {
   final ScrollController _scrollController = ScrollController();
   late final Future<void> _fontLoad;
+  late QuranTranslationController _active;
   late AyahKey _currentAyah;
   Map<int, QuranSurah> _surahs = const {};
   _TranslationPageContent? _content;
   var _loading = true;
   var _requestGeneration = 0;
+  var _choosing = false;
 
   @override
   void initState() {
     super.initState();
     _currentAyah = widget.initialAyah;
+    _active = widget.translationController;
     _fontLoad = KfgqpcUthmanicHafsFont.load();
     _initialize();
   }
@@ -46,6 +53,7 @@ final class _QuranTranslationDetailsScreenState
   @override
   void dispose() {
     _requestGeneration++;
+    if (_active != widget.translationController) unawaited(_active.close());
     _scrollController.dispose();
     super.dispose();
   }
@@ -63,7 +71,21 @@ final class _QuranTranslationDetailsScreenState
       _surahs = Map.unmodifiable({
         for (final surah in surahs) surah.number: surah,
       });
-      await _loadAyah(_currentAyah, resetScroll: false);
+      final restored = _active == widget.translationController
+          ? await restoreQuranTranslation(widget.translationController)
+          : _active;
+      if (!mounted) {
+        if (restored != widget.translationController && restored != _active) {
+          await restored.close();
+        }
+        return;
+      }
+      _active = restored;
+      if (_active.isInstalled) {
+        await _loadAyah(_currentAyah, resetScroll: false);
+      } else {
+        setState(() => _loading = false);
+      }
     } on Object catch (_) {
       if (!mounted) return;
       setState(() {
@@ -82,7 +104,7 @@ final class _QuranTranslationDetailsScreenState
     try {
       final values = await Future.wait<Object?>([
         widget.repository.getAyah(key),
-        widget.translationController.getEntry(key),
+        _active.getEntry(key),
         _fontLoad,
       ]);
       final ayah = values[0] as QuranAyah?;
@@ -93,7 +115,7 @@ final class _QuranTranslationDetailsScreenState
           translation?.key != key ||
           translation!.translation.isEmpty ||
           surah == null) {
-        throw StateError('Offline English translation is incomplete for $key');
+        throw StateError('Offline translation is incomplete for $key');
       }
       if (!mounted || generation != _requestGeneration) return;
       setState(() {
@@ -112,6 +134,39 @@ final class _QuranTranslationDetailsScreenState
       setState(() {
         _loading = false;
       });
+    }
+  }
+
+  Future<void> _chooseTranslation() async {
+    if (_loading || _choosing) return;
+    _choosing = true;
+    final previous = _active;
+    try {
+      final selected = await chooseQuranTranslation(
+        context,
+        widget.translationController,
+        active: previous,
+      );
+      if (selected == null || selected == previous) return;
+      if (!mounted) {
+        if (selected != widget.translationController) await selected.close();
+        return;
+      }
+      _active = selected;
+      try {
+        await _loadAyah(_currentAyah);
+      } finally {
+        if (previous != widget.translationController) await previous.close();
+      }
+    } on Exception catch (error) {
+      debugPrint('Unable to switch translation: $error');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('تعذر فتح الترجمة. حاول مرة أخرى.')),
+        );
+      }
+    } finally {
+      _choosing = false;
     }
   }
 
@@ -143,7 +198,7 @@ final class _QuranTranslationDetailsScreenState
       builder: (context) => AlertDialog(
         title: const Text('إزالة الترجمة؟'),
         content: const Text(
-          'سيُحذف ملف الترجمة الإنجليزية من هذا الجهاز. يمكنك تنزيله مجددًا لاحقًا.',
+          'سيُحذف ملف الترجمة من هذا الجهاز. يمكنك تنزيله مجددًا لاحقًا.',
         ),
         actions: [
           TextButton(
@@ -157,10 +212,19 @@ final class _QuranTranslationDetailsScreenState
         ],
       ),
     );
-    if (confirmed != true) return;
-    await widget.translationController.remove();
+    if (confirmed != true || !mounted) return;
+    await _active.remove();
     if (mounted) Navigator.of(context).pop();
   }
+
+  Widget _translationSelector() => QuranReadingSourceSelector(
+    name: _active.isInstalled ? _active.spec.displayLabel : 'اختيار الترجمة',
+    semanticLabel: _active.isInstalled
+        ? 'اختيار الترجمة، ${_active.spec.displayLabel} محددة'
+        : 'اختيار الترجمة',
+    icon: Icons.translate_rounded,
+    onTap: _chooseTranslation,
+  );
 
   @override
   Widget build(BuildContext context) => Directionality(
@@ -178,7 +242,8 @@ final class _QuranTranslationDetailsScreenState
                   SliverToBoxAdapter(
                     child: _TranslationHeader(
                       onBack: () => Navigator.of(context).pop(),
-                      onRemove: _removeTranslation,
+                      onRemove: _active.isInstalled ? _removeTranslation : null,
+                      label: _active.spec.displayLabel,
                     ),
                   ),
                   SliverPadding(
@@ -191,9 +256,23 @@ final class _QuranTranslationDetailsScreenState
                             child: Center(child: CircularProgressIndicator()),
                           )
                         else if (_content case final content?)
-                          _TranslationContent(content: content)
-                        else
-                          _TranslationError(onRetry: _initialize),
+                          _TranslationContent(
+                            content: content,
+                            spec: _active.spec,
+                            selector: _translationSelector(),
+                          )
+                        else ...[
+                          _translationSelector(),
+                          if (!_active.isInstalled)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 20),
+                              child: Text(
+                                'اختر ترجمة لتنزيلها وقراءتها دون إنترنت.',
+                              ),
+                            )
+                          else
+                            _TranslationError(onRetry: _initialize),
+                        ],
                       ],
                     ),
                   ),
@@ -206,10 +285,10 @@ final class _QuranTranslationDetailsScreenState
             child: _TranslationBottomActions(
               previousAyah: _previousAyah,
               nextAyah: _nextAyah,
-              enabled: _surahs.isNotEmpty && !_loading,
+              enabled: _surahs.isNotEmpty && !_loading && _active.isInstalled,
               sourceVersion:
-                  widget.translationController.metadata?.sourceVersion ??
-                  widget.translationController.spec.sourceVersion,
+                  _active.metadata?.sourceVersion ?? _active.spec.sourceVersion,
+              spec: _active.spec,
               onNavigate: _loadAyah,
             ),
           ),
@@ -222,10 +301,15 @@ final class _QuranTranslationDetailsScreenState
 enum _TranslationMenuAction { remove }
 
 final class _TranslationHeader extends StatelessWidget {
-  const _TranslationHeader({required this.onBack, required this.onRemove});
+  const _TranslationHeader({
+    required this.onBack,
+    required this.onRemove,
+    required this.label,
+  });
 
   final VoidCallback onBack;
-  final VoidCallback onRemove;
+  final VoidCallback? onRemove;
+  final String label;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -237,11 +321,11 @@ final class _TranslationHeader extends StatelessWidget {
           tooltip: 'رجوع',
           icon: const Icon(Icons.arrow_forward_rounded),
         ),
-        const Expanded(
+        Expanded(
           child: Text(
-            'الترجمة الإنجليزية',
+            label,
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               fontFamily: AppFonts.thmanyahSans,
               fontSize: 26,
               fontWeight: FontWeight.w700,
@@ -249,9 +333,10 @@ final class _TranslationHeader extends StatelessWidget {
           ),
         ),
         PopupMenuButton<_TranslationMenuAction>(
+          enabled: onRemove != null,
           tooltip: 'خيارات الترجمة',
           onSelected: (action) {
-            if (action == _TranslationMenuAction.remove) onRemove();
+            if (action == _TranslationMenuAction.remove) onRemove?.call();
           },
           itemBuilder: (_) => const [
             PopupMenuItem<_TranslationMenuAction>(
@@ -272,13 +357,21 @@ final class _TranslationHeader extends StatelessWidget {
 }
 
 final class _TranslationContent extends StatelessWidget {
-  const _TranslationContent({required this.content});
+  const _TranslationContent({
+    required this.content,
+    required this.spec,
+    required this.selector,
+  });
 
   final _TranslationPageContent content;
+  final QuranTranslationPackageSpec spec;
+  final Widget selector;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
+    final direction = spec.isRtl ? TextDirection.rtl : TextDirection.ltr;
+    final english = spec.languageCode == 'en';
     final ayahNumber = ArabicNumerals.integer(
       content.ayah.key.ayahNumber,
       groupThousands: false,
@@ -336,6 +429,8 @@ final class _TranslationContent extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 28),
+        selector,
         const SizedBox(height: 20),
         DecoratedBox(
           decoration: BoxDecoration(
@@ -349,7 +444,9 @@ final class _TranslationContent extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Row(
-                  textDirection: TextDirection.ltr,
+                  textDirection: english
+                      ? TextDirection.ltr
+                      : TextDirection.rtl,
                   children: [
                     Icon(
                       Icons.translate_rounded,
@@ -358,10 +455,12 @@ final class _TranslationContent extends StatelessWidget {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      'English translation',
-                      textDirection: TextDirection.ltr,
+                      english ? 'English translation' : spec.displayLabel,
+                      textDirection: english
+                          ? TextDirection.ltr
+                          : TextDirection.rtl,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontFamily: AppFonts.outfit,
+                        fontFamily: AppFonts.secondary,
                         color: colors.primary,
                         fontWeight: FontWeight.w700,
                       ),
@@ -374,6 +473,7 @@ final class _TranslationContent extends StatelessWidget {
                 EnglishQuranTranslationText(
                   text: content.translation.translation,
                   color: colors.textPrimary,
+                  direction: direction,
                 ),
               ],
             ),
@@ -383,11 +483,11 @@ final class _TranslationContent extends StatelessWidget {
             when footnotes.isNotEmpty) ...[
           const SizedBox(height: 24),
           Text(
-            'Footnotes',
-            textAlign: TextAlign.left,
-            textDirection: TextDirection.ltr,
+            english ? 'Footnotes' : 'الهوامش',
+            textAlign: TextAlign.start,
+            textDirection: english ? TextDirection.ltr : TextDirection.rtl,
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontFamily: AppFonts.outfit,
+              fontFamily: AppFonts.secondary,
               color: colors.primary,
               fontWeight: FontWeight.w700,
             ),
@@ -396,9 +496,9 @@ final class _TranslationContent extends StatelessWidget {
           SelectableText(
             footnotes,
             textAlign: TextAlign.start,
-            textDirection: TextDirection.ltr,
+            textDirection: direction,
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              fontFamily: AppFonts.outfit,
+              fontFamily: AppFonts.secondary,
               height: 1.6,
               color: colors.textSecondary,
             ),
@@ -410,15 +510,19 @@ final class _TranslationContent extends StatelessWidget {
 }
 
 final class _TranslationAttribution extends StatelessWidget {
-  const _TranslationAttribution({required this.sourceVersion});
+  const _TranslationAttribution({
+    required this.sourceVersion,
+    required this.spec,
+  });
 
   final String sourceVersion;
+  final QuranTranslationPackageSpec spec;
 
   @override
   Widget build(BuildContext context) => FittedBox(
     fit: BoxFit.scaleDown,
     child: Text(
-      'المصدر: مركز رواد الترجمة · عبر QuranEnc · الإصدار $sourceVersion',
+      'المصدر: ${spec.attributionPublisher} · عبر ${spec.sourceName} · الإصدار $sourceVersion',
       maxLines: 1,
       textAlign: TextAlign.center,
       textDirection: TextDirection.rtl,
@@ -438,6 +542,7 @@ final class _TranslationBottomActions extends StatelessWidget {
     required this.nextAyah,
     required this.enabled,
     required this.sourceVersion,
+    required this.spec,
     required this.onNavigate,
   });
 
@@ -445,6 +550,7 @@ final class _TranslationBottomActions extends StatelessWidget {
   final AyahKey? nextAyah;
   final bool enabled;
   final String sourceVersion;
+  final QuranTranslationPackageSpec spec;
   final ValueChanged<AyahKey> onNavigate;
 
   @override
@@ -491,7 +597,7 @@ final class _TranslationBottomActions extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 8),
-        _TranslationAttribution(sourceVersion: sourceVersion),
+        _TranslationAttribution(sourceVersion: sourceVersion, spec: spec),
       ],
     ),
   );
@@ -501,19 +607,21 @@ final class EnglishQuranTranslationText extends StatelessWidget {
   const EnglishQuranTranslationText({
     required this.text,
     this.color,
+    this.direction = TextDirection.ltr,
     super.key,
   });
 
   final String text;
   final Color? color;
+  final TextDirection direction;
 
   @override
   Widget build(BuildContext context) => SelectableText(
     text,
     textAlign: TextAlign.start,
-    textDirection: TextDirection.ltr,
+    textDirection: direction,
     style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-      fontFamily: AppFonts.outfit,
+      fontFamily: AppFonts.secondary,
       fontSize: 19,
       height: 1.65,
       color: color,

@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'package:tasbeh/features/adhkar_strand/adhkar_strand.dart' as strand;
+import 'package:tasbeh/features/adhkar_strand/data/maab_wird_session.dart';
+import 'package:tasbeh/features/tasbeeh/domain/bead_style.dart' as beads;
+import 'package:tasbeh/features/tasbeeh/data/repositories/tasbeeh_appearance_repository.dart'
+    as appearance;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -19,6 +24,10 @@ import 'package:tasbeh/shared/widgets/app_glass_surface.dart';
 import 'package:tasbeh/shared/widgets/app_decorative_background.dart';
 import 'package:tasbeh/shared/widgets/app_theme_artwork.dart';
 import 'package:tasbeh/shared/widgets/rafiqi_svg_icon.dart';
+import 'package:tasbeh/features/tasbeeh/data/repositories/tasbeeh_appearance_repository.dart'
+    show TasbeehBeadStyle;
+import 'package:tasbeh/features/tasbeeh/presentation/widgets/tasbeeh_strand.dart'
+    show TasbeehBeadSwatch;
 
 part '../widgets/reader/dhikr_card.dart';
 part '../widgets/reader/dhikr_deck.dart';
@@ -37,12 +46,14 @@ class WirdReaderScreen extends StatefulWidget {
     required this.soundEnabled,
     this.morphTransition,
     this.audioRuntimeInitializer,
+    this.openAudioOnEntry = false,
     super.key,
   });
 
   final AdhkarCategory category;
   final bool vibrationEnabled;
   final bool soundEnabled;
+  final bool openAudioOnEntry;
 
   /// Overrides the shared runtime initializer in focused widget tests.
   /// Production readers always use [DhikrAudioRuntime.instance].
@@ -122,12 +133,22 @@ class MorphTransitionSpec {
 }
 
 class _WirdReaderScreenState extends State<WirdReaderScreen>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver {
   late final WirdReaderController _reader = WirdReaderController(
     category: widget.category,
   );
-  late final AnimationController _deckController;
   DateTime? _lastCounterTapAt;
+  // Completed items can be browsed without moving the persisted reading cursor.
+  int? _reviewIndex;
+  int get _focusIndex => _mode == WirdReaderMode.focus
+      ? _strandController?.index ?? _reader.index
+      : _reviewIndex ?? _reader.index;
+  strand.WirdController? _strandController;
+  MaabWirdSession? _strandSession;
+  int _strandGeneration = 0;
+  bool _appearanceReady = false;
+  final _appearance = appearance.TasbeehAppearanceRepository.instance;
+  TasbeehBeadStyle _focusColor = TasbeehBeadStyle.amber;
   final _preferences = AppPreferencesRepository.instance;
   late WirdReaderMode _mode = _preferences.value.readerMode;
   late bool _hapticEnabled = _preferences.value.adhkarVibrationEnabled;
@@ -148,19 +169,31 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
   @override
   void initState() {
     super.initState();
-    _deckController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 360),
-    );
     WidgetsBinding.instance.addObserver(this);
     _reader.addListener(_onReaderChanged);
     _preferences.adhkarFeedbackChanges.addListener(_onPreferencesChanged);
     _preferences.readerModeChanges.addListener(_onPreferencesChanged);
     _reader.initialize();
+    if (widget.openAudioOnEntry) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_openAudioOptions());
+      });
+    }
+    unawaited(_loadFocusColor());
     if (widget.audioRuntimeInitializer == null &&
         DhikrAudioRuntime.instance.isInitialized) {
       _audioRuntime = DhikrAudioRuntime.instance;
       _attachAudioListeners(_audioRuntime!);
+    }
+  }
+
+  Future<void> _loadFocusColor() async {
+    await _appearance.initialize();
+    if (mounted) {
+      setState(() {
+        _focusColor = _appearance.style;
+        _appearanceReady = true;
+      });
     }
   }
 
@@ -182,6 +215,12 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
       return;
     }
     setState(() {
+      if (_mode != value.readerMode) {
+        _reviewIndex = null;
+        if (value.readerMode == WirdReaderMode.focus) {
+          unawaited(_loadFocusColor());
+        }
+      }
       _mode = value.readerMode;
       _hapticEnabled = value.adhkarVibrationEnabled;
       _audioEnabled = value.adhkarSoundEnabled;
@@ -269,7 +308,14 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _reader.resumeIfDayChanged();
+    if (state == AppLifecycleState.resumed) {
+      _reviewIndex = null;
+      final refresh = _reader.needsDayRefresh;
+      _reader.resumeIfDayChanged().then((_) {
+        if (mounted && refresh) setState(() => _strandGeneration++);
+      });
+      if (mounted) setState(() {});
+    }
   }
 
   @override
@@ -280,51 +326,27 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
     _preferences.readerModeChanges.removeListener(_onPreferencesChanged);
     _detachAudioListeners();
     _reader.dispose();
-    _deckController.dispose();
     _readingScrollProgress.dispose();
     super.dispose();
   }
 
-  Future<void> _decrement() async {
-    if (_reader.isTransitioning || _reader.isComplete) return;
-    // Guard against an accidental double-tap counting twice; deliberate
-    // rapid counting (slower than this window) still registers every tap.
-    final now = DateTime.now();
-    if (_lastCounterTapAt != null &&
-        now.difference(_lastCounterTapAt!) <
-            const Duration(milliseconds: 120)) {
-      return;
-    }
-    _lastCounterTapAt = now;
-
-    await _reader.resumeIfDayChanged();
-    if (!mounted || _reader.isComplete) return;
-    final currentItem = _reader.current;
-    if (!currentItem.isPrelude && _hapticEnabled) {
-      HapticFeedback.selectionClick();
-    }
-    if (!currentItem.isPrelude && _audioEnabled) {
-      SystemSound.play(SystemSoundType.click);
-    }
-    await _reader.decrement(
-      animateExit: () => _deckController.forward(from: 0),
-      resetTransition: _deckController.reset,
-    );
-  }
-
   Future<void> _undo() async {
     if (!_reader.canUndo) return;
-    _deckController.reset();
+    _reviewIndex = null;
+    await _strandSession?.flushed;
     await _reader.undo();
+    if (mounted) setState(() => _strandGeneration++);
   }
 
   Future<void> _restart() async {
-    _deckController.reset();
+    _reviewIndex = null;
     if (_mode == WirdReaderMode.reading) {
       _readingScrollProgress.value = 0;
       setState(() => _readingSessionGeneration++);
     }
+    await _strandSession?.flushed;
     await _reader.restart();
+    if (mounted) setState(() => _strandGeneration++);
   }
 
   Future<void> _decrementItem(
@@ -353,11 +375,157 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
 
   Future<void> _selectMode(WirdReaderMode mode) async {
     if (_mode == mode) return;
-    setState(() => _mode = mode);
+    await _strandSession?.flushed;
+    if (!mounted) return;
+    if (mode == WirdReaderMode.focus) unawaited(_loadFocusColor());
+    setState(() {
+      _mode = mode;
+      _reviewIndex = null;
+    });
     if (mode == WirdReaderMode.reading && _reader.isComplete) {
       _readingScrollProgress.value = 1;
     }
     await _preferences.setReaderMode(mode);
+  }
+
+  Widget _strandFocus(BuildContext context) {
+    if (_reader.isLoading || !_appearanceReady) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    final session = _strandSession ??= MaabWirdSession(_reader);
+    final prefs = _appearance;
+    return Scaffold(
+      body: SafeArea(
+        top: false,
+        bottom: false,
+        child: SizedBox.expand(
+          child: strand.WirdScreen(
+            key: ValueKey((widget.category.id, _strandGeneration)),
+            wird: session.wird,
+            dark: Theme.of(context).brightness == Brightness.dark,
+            initialStep: session.initialStep,
+            initialCount: session.initialCount,
+            initialCompleted: _reader.isComplete,
+            vibration: _hapticEnabled,
+            style: prefs.style == appearance.TasbeehBeadStyle.lapis
+                ? beads.BeadStyle.sapphire
+                : beads.BeadStyle.values.byName(prefs.style.name),
+            countForStep: session.countForStep,
+            onController: (controller) => _strandController = controller,
+            onProgress: (step, count) {
+              if (count > 0 &&
+                  _audioEnabled &&
+                  !widget.category.items[step].isPrelude) {
+                SystemSound.play(SystemSoundType.click);
+              }
+              session.onProgress(step, count);
+            },
+            onFinished: () => unawaited(session.onFinished()),
+            onRestart: _restart,
+            onOptions: _focusOptions,
+            onDetails: (step) => Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) =>
+                    DhikrDetailsScreen(item: widget.category.items[step]),
+              ),
+            ),
+            onStyleSaved: (style) => unawaited(
+              prefs.setAppearance(
+                style == beads.BeadStyle.sapphire
+                    ? appearance.TasbeehBeadStyle.lapis
+                    : appearance.TasbeehBeadStyle.values.byName(style.name),
+                prefs.beadCount,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _focusOptions() async {
+    final action = await showModalBottomSheet<_FocusAction>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (context) => _FocusOptions(
+        canUndo: _reader.canUndo,
+        reviewing: _reviewIndex != null,
+        haptic: _hapticEnabled,
+        color: _focusColor,
+        onColor: (style) async {
+          Navigator.pop(context);
+          setState(() => _focusColor = style);
+          await _appearance.setAppearance(style, _appearance.beadCount);
+        },
+      ),
+    );
+    if (!mounted) return;
+    switch (action) {
+      case _FocusAction.audio:
+        await _focusAudio();
+      case _FocusAction.restart:
+        await _restart();
+      case _FocusAction.undo:
+        await _undo();
+      case _FocusAction.repeat:
+        final index = _reviewIndex;
+        if (index != null) {
+          _reviewIndex = null;
+          await _reader.restartItem(widget.category.items[index].id);
+        }
+      case _FocusAction.list:
+        await _selectMode(WirdReaderMode.list);
+      case _FocusAction.reading:
+        await _selectMode(WirdReaderMode.reading);
+      case _FocusAction.haptic:
+        await _toggleHaptic();
+      case null:
+        break;
+    }
+  }
+
+  Future<void> _focusAudio() async {
+    if (_audioInitializing || _audioActionPending) return;
+    final item = _reader.isLoading || _reader.isComplete
+        ? null
+        : widget.category.items[_focusIndex];
+    final single = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+          child: ListenableBuilder(
+            listenable: Listenable.merge([_audio]),
+            builder: (_, _) => Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (item != null)
+                  ListTile(
+                    leading: const Icon(Icons.volume_up_outlined),
+                    title: const Text('الاستماع إلى الذكر الحالي'),
+                    onTap: () => Navigator.pop(sheet, true),
+                  ),
+                _CollectionAudioBar(
+                  audio: _audio,
+                  initializing: _audioInitializing,
+                  manifests:
+                      _audioRuntime?.manifests ??
+                      const DhikrAudioManifestRepository(),
+                  collectionId: widget.category.id,
+                  onOpen: () => Navigator.pop(sheet, false),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (mounted && single != null) {
+      await _openAudioOptions(item: single ? item : null);
+    }
   }
 
   Future<void> _toggleHaptic() =>
@@ -426,23 +594,20 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final total = _reader.total;
+    final focus = _mode == WirdReaderMode.focus;
+    if (focus) return _strandFocus(context);
     final morph = _morph;
     final body = _reader.isLoading
         ? const Center(child: CircularProgressIndicator())
-        : _buildReaderBody(
-            context,
-            colors: colors,
-            total: total,
-            includeHeader: false,
-          );
+        : _buildReaderBody(context);
     final readerBody = SafeArea(
       top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-        child: body,
-      ),
+      child: focus
+          ? body
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
+              child: body,
+            ),
     );
     final presentedBody = morph == null
         ? readerBody
@@ -467,36 +632,60 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
               );
             },
           );
-    return AppDecorativeBackground(
-      child: AnnotatedRegion<SystemUiOverlayStyle>(
-        value: const SystemUiOverlayStyle(
-          statusBarColor: Colors.transparent,
-          statusBarIconBrightness: Brightness.light,
-          statusBarBrightness: Brightness.dark,
-          systemStatusBarContrastEnforced: false,
+    final page = AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle(
+        statusBarIconBrightness:
+            focus && Theme.of(context).brightness == Brightness.light
+            ? Brightness.dark
+            : Brightness.light,
+        statusBarBrightness:
+            focus && Theme.of(context).brightness == Brightness.light
+            ? Brightness.light
+            : Brightness.dark,
+        statusBarColor: Colors.transparent,
+        systemStatusBarContrastEnforced: false,
+      ),
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Column(
+          children: [
+            _buildHeader(context),
+            Expanded(child: presentedBody),
+          ],
         ),
-        child: Scaffold(
-          backgroundColor: Colors.transparent,
-          body: Column(
-            children: [
-              _buildHeader(context),
-              Expanded(child: presentedBody),
-            ],
+      ),
+    );
+    if (!focus) return AppDecorativeBackground(child: page);
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: dark
+                ? const [
+                    Color(0xff0a2823),
+                    Color(0xff041713),
+                    Color(0xff03120e),
+                  ]
+                : const [
+                    Color(0xfff6eed7),
+                    Color(0xfff9f3e6),
+                    Color(0xfff5f0e4),
+                  ],
           ),
         ),
+        child: page,
       ),
     );
   }
 
-  Widget _buildReaderBody(
-    BuildContext context, {
-    required AppColors colors,
-    required int total,
-    bool includeHeader = true,
-  }) {
+  Widget _buildReaderBody(BuildContext context) {
+    final total = _reader.total;
     return Column(
       children: [
-        if (includeHeader) _buildHeader(context),
         const SizedBox(height: 12),
         _CollectionAudioBar(
           audio: _audio,
@@ -517,52 +706,29 @@ class _WirdReaderScreenState extends State<WirdReaderScreen>
                       total: total,
                       onRestart: _restart,
                     )
-                  : switch (_mode) {
-                      WirdReaderMode.focus => _FocusReaderView(
-                        key: const ValueKey('focus-reader'),
-                        reader: _reader,
-                        transition: _deckController,
-                        onTap: _decrement,
-                        onRestart: _restart,
-                        audio: _audio,
-                        onAudioPressed: (item) => _openAudioOptions(item: item),
+                  : _mode == WirdReaderMode.list
+                  ? _ListReaderView(
+                      key: const ValueKey('list-reader'),
+                      reader: _reader,
+                      onDecrement: _decrementItem,
+                      onRestart: _restart,
+                      audio: _audio,
+                      onAudioPressed: (item) => _openAudioOptions(item: item),
+                    )
+                  : _ReadingReaderView(
+                      key: ValueKey(
+                        'reading-reader-$_readingSessionGeneration',
                       ),
-                      WirdReaderMode.list => _ListReaderView(
-                        key: const ValueKey('list-reader'),
-                        reader: _reader,
-                        onDecrement: _decrementItem,
-                        onRestart: _restart,
-                        audio: _audio,
-                        onAudioPressed: (item) => _openAudioOptions(item: item),
-                      ),
-                      WirdReaderMode.reading => _ReadingReaderView(
-                        key: ValueKey(
-                          'reading-reader-$_readingSessionGeneration',
-                        ),
-                        category: widget.category,
-                        sessionGeneration: _readingSessionGeneration,
-                        onProgressChanged: (value) {
-                          _readingScrollProgress.value = value;
-                        },
-                        onComplete: _reader.completeFromReading,
-                      ),
-                    },
+                      category: widget.category,
+                      sessionGeneration: _readingSessionGeneration,
+                      onProgressChanged: (value) {
+                        _readingScrollProgress.value = value;
+                      },
+                      onComplete: _reader.completeFromReading,
+                    ),
             ),
           ),
         ),
-        if (_mode == WirdReaderMode.focus &&
-            !_reader.isComplete &&
-            MediaQuery.sizeOf(context).height > 700 &&
-            MediaQuery.textScalerOf(context).scale(1) <= 1.3) ...[
-          const SizedBox(height: 12),
-          Text(
-            'اضغط على البطاقة بعد كل تكرار',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: colors.secondaryText),
-          ),
-          const SizedBox(height: 4),
-        ],
       ],
     );
   }

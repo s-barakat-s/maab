@@ -5,21 +5,26 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/translation/quran_translation_controller.dart';
+import 'package:tasbeh/features/quran/data/content_packs/quran_content_pack_lifecycle.dart';
 import 'package:tasbeh/features/quran/data/translations/quran_translation_store.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
 import 'package:tasbeh/features/quran/domain/translations/quran_translation.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_source_selector.dart';
 import 'package:tasbeh/features/quran/presentation/quran_translation_details_screen.dart';
+import 'package:tasbeh/features/quran/presentation/quran_translation_download_sheet.dart';
 import 'package:tasbeh/features/quran/presentation/uthmanic_ayah_text.dart';
 
 void main() {
   late Directory fixtureRoot;
   late File sourceDatabase;
   late QuranTranslationPackageSpec testSpec;
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
   setUpAll(() async {
     sqfliteFfiInit();
@@ -64,6 +69,214 @@ void main() {
       await fixtureRoot.delete(recursive: true);
     }
   });
+
+  test('opens legacy installed translation without downloading', () async {
+    final testSpec = rowwadEnglishTranslation;
+    final root = Directory('${fixtureRoot.path}/legacy');
+    final active = Directory('${root.path}/${testSpec.key}');
+    await active.create(recursive: true);
+    final dbFile = await sourceDatabase.copy(
+      '${active.path}/translation.sqlite',
+    );
+    final database = await databaseFactoryFfi.openDatabase(dbFile.path);
+    await database.execute(
+      'CREATE UNIQUE INDEX translations_sura_aya_uq ON translations(sura, aya)',
+    );
+    await database.close();
+    final metadata = QuranTranslationInstallMetadata(
+      key: testSpec.key,
+      languageCode: testSpec.languageCode,
+      title: testSpec.title,
+      publisher: testSpec.publisher,
+      sourceName: testSpec.sourceName,
+      downloadUri: testSpec.downloadUri,
+      sourceVersion: testSpec.sourceVersion,
+      sourceLastUpdatedUtc: testSpec.sourceLastUpdatedUtc,
+      sourceSha256: testSpec.sourceSha256,
+      sourceSizeBytes: testSpec.downloadSizeBytes,
+      installedSha256: await _checksum(dbFile),
+      installedSizeBytes: await dbFile.length(),
+      installedAtUtc: DateTime.utc(2026),
+    );
+    await File(
+      '${active.path}/metadata.json',
+    ).writeAsString(jsonEncode(metadata.toJson()));
+    final downloader = _CountingFailingDownloader();
+    final controller = QuranTranslationController(
+      spec: rowwadEnglishDownloadTranslation,
+      store: _store(root),
+      downloader: downloader,
+    );
+    await controller.initialize();
+    expect(controller.isInstalled, isTrue);
+    expect(controller.metadata?.sourceVersion, testSpec.sourceVersion);
+    expect(await controller.install(), isTrue);
+    expect(downloader.calls, 0);
+    expect(
+      (await controller.getEntry(const AyahKey(1, 5)))?.translation,
+      'You alone we worship, and You alone we ask for help.',
+    );
+    await controller.close();
+  });
+
+  test('controller publishes install stages in order', () async {
+    final controller = QuranTranslationController(
+      spec: testSpec,
+      store: _store(Directory('${fixtureRoot.path}/states')),
+      downloader: _FileDownloader(sourceDatabase),
+    );
+    final statuses = <QuranTranslationPackageStatus>[];
+    controller.addListener(() => statuses.add(controller.status));
+    expect(await controller.install(), isTrue);
+    final expected = [
+      QuranTranslationPackageStatus.downloading,
+      QuranTranslationPackageStatus.verifying,
+      QuranTranslationPackageStatus.preparing,
+      QuranTranslationPackageStatus.installing,
+      QuranTranslationPackageStatus.installed,
+    ];
+    var cursor = 0;
+    for (final status in statuses) {
+      if (cursor < expected.length && status == expected[cursor]) cursor++;
+    }
+    expect(cursor, expected.length);
+    await controller.close();
+  });
+
+  testWidgets('translation download sheet displays network failure', (
+    tester,
+  ) async {
+    final controller = QuranTranslationController(
+      spec: testSpec,
+      store: _store(Directory('${fixtureRoot.path}/sheet')),
+      downloader: _CountingFailingDownloader(),
+    );
+    await tester.runAsync(controller.initialize);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () =>
+                  showQuranTranslationDownloadSheet(context, controller),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.runAsync(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('تنزيل وحفظ'), findsOneWidget);
+    await tester.runAsync(controller.install);
+    await tester.pumpAndSettle();
+    expect(controller.status, QuranTranslationPackageStatus.failed);
+    expect(
+      find.text('تعذر التنزيل. تحقق من الاتصال بالإنترنت ثم حاول مجددًا.'),
+      findsOneWidget,
+    );
+    await controller.close();
+  });
+
+  test(
+    'controller reports each install failure and preserves prior install',
+    () async {
+      final invalidDb = File('${fixtureRoot.path}/invalid-schema.sqlite');
+      final db = await databaseFactoryFfi.openDatabase(invalidDb.path);
+      await db.execute('CREATE TABLE unrelated (id INTEGER)');
+      await db.close();
+      final invalidFile = File('${fixtureRoot.path}/not-sqlite');
+      await invalidFile.writeAsBytes(List.filled(200, 42));
+      for (final scenario in [
+        'download',
+        'size',
+        'hash',
+        'validation',
+        'preparation',
+        'storage',
+      ]) {
+        final root = Directory('${fixtureRoot.path}/failure-$scenario');
+        final store = _store(root);
+        await store.install(
+          testSpec,
+          _FileDownloader(sourceDatabase),
+          onProgress: (_) {},
+        );
+        var source = sourceDatabase;
+        if (scenario == 'validation') source = invalidDb;
+        if (scenario == 'preparation') source = invalidFile;
+        final actualSize = await source.length();
+        final spec = _copySpec(
+          testSpec,
+          size: actualSize + (scenario == 'size' ? 1 : 0),
+          checksum: scenario == 'hash' ? 'bad' : await _checksum(source),
+          version: 'next',
+        );
+        final downloader = scenario == 'download'
+            ? const _FailingDownloader(FileSystemException('network failed'))
+            : _FileDownloader(source);
+        final controller = QuranTranslationController(
+          spec: spec,
+          store: store,
+          downloader: downloader,
+        );
+        final statuses = <QuranTranslationPackageStatus>[];
+        controller.addListener(() {
+          statuses.add(controller.status);
+          if (scenario == 'storage' &&
+              controller.status == QuranTranslationPackageStatus.installing) {
+            Directory(
+              '${root.path}/.${spec.key}.staging',
+            ).deleteSync(recursive: true);
+          }
+        });
+        expect(await controller.install(), isFalse, reason: scenario);
+        expect(
+          controller.status,
+          QuranTranslationPackageStatus.failed,
+          reason: scenario,
+        );
+        expect(
+          statuses,
+          isNot(contains(QuranTranslationPackageStatus.installed)),
+          reason: scenario,
+        );
+        final cause = controller.failure?.cause;
+        expect(cause, isA<QuranContentPackException>(), reason: scenario);
+        final expected = switch (scenario) {
+          'download' => QuranContentPackFailure.download,
+          'size' || 'hash' => QuranContentPackFailure.identity,
+          'validation' => QuranContentPackFailure.validation,
+          'preparation' => QuranContentPackFailure.preparation,
+          _ => QuranContentPackFailure.storage,
+        };
+        expect(
+          (cause! as QuranContentPackException).kind,
+          expected,
+          reason: scenario,
+        );
+        expect(
+          await Directory('${root.path}/.${spec.key}.staging').exists(),
+          isFalse,
+          reason: scenario,
+        );
+        final previous = await store.openInstalled(testSpec);
+        expect(previous, isNotNull, reason: scenario);
+        expect(
+          (await previous!.repository.getEntry(
+            const AyahKey(1, 5),
+          ))?.translation,
+          isNotEmpty,
+        );
+        await previous.repository.close();
+        await controller.close();
+      }
+    },
+  );
 
   test('installs all 6236 Ayahs and reads required samples by key', () async {
     final root = Directory('${fixtureRoot.path}/complete');
@@ -214,6 +427,100 @@ void main() {
     );
     expect(await redownload.install(), isTrue);
     await redownload.close();
+  });
+
+  test(
+    'restores a saved installed language without invoking the downloader',
+    () async {
+      final store = _store(Directory('${fixtureRoot.path}/restore-library'));
+      final french = QuranTranslationPackageSpec(
+        key: 'french_fixture',
+        languageCode: 'fr',
+        title: 'French fixture',
+        publisher: testSpec.publisher,
+        sourceName: testSpec.sourceName,
+        sourceVersion: testSpec.sourceVersion,
+        sourceLastUpdatedUtc: testSpec.sourceLastUpdatedUtc,
+        downloadUri: testSpec.downloadUri,
+        downloadSizeBytes: testSpec.downloadSizeBytes,
+        sourceSha256: testSpec.sourceSha256,
+        expectedAyahCounts: testSpec.expectedAyahCounts,
+      );
+      await store.install(
+        testSpec,
+        _FileDownloader(sourceDatabase),
+        onProgress: (_) {},
+      );
+      await store.install(
+        french,
+        _FileDownloader(sourceDatabase),
+        onProgress: (_) {},
+      );
+      SharedPreferences.setMockInitialValues({
+        'quran.translation.selected_key': french.key,
+      });
+      final downloader = _CountingFailingDownloader();
+      final english = QuranTranslationController(
+        spec: testSpec,
+        store: store,
+        downloader: downloader,
+      );
+      addTearDown(english.close);
+      final restored = await restoreQuranTranslation(
+        english,
+        catalog: [french],
+      );
+      addTearDown(restored.close);
+      expect(restored.spec.key, french.key);
+      expect(await restored.getEntry(const AyahKey(1, 5)), isNotNull);
+      expect(downloader.calls, 0);
+      await restored.remove();
+      final fallback = await restoreQuranTranslation(
+        english,
+        catalog: [french],
+      );
+      expect(fallback, same(english));
+      expect(fallback.isInstalled, isTrue);
+      expect(downloader.calls, 0);
+    },
+  );
+
+  testWidgets('translation opens the ayah before showing the library', (
+    tester,
+  ) async {
+    final controller = (await tester.runAsync(
+      () => _installedController(
+        root: Directory('${fixtureRoot.path}/inline-library'),
+        source: sourceDatabase,
+        spec: testSpec,
+      ),
+    ))!;
+    addTearDown(controller.close);
+    await _pumpTranslationScreen(tester, controller);
+    final translation = find.text(
+      'You alone we worship, and You alone we ask for help.',
+    );
+    await _waitForTranslationWidget(tester, translation);
+    expect(translation, findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    final selector = find.byType(QuranReadingSourceSelector);
+    expect(
+      tester.getTopLeft(selector).dy,
+      greaterThan(tester.getBottomLeft(find.byType(UthmanicAyahText)).dy),
+    );
+    expect(
+      tester.getBottomLeft(selector).dy,
+      lessThan(tester.getTopLeft(translation).dy),
+    );
+    expect(
+      find.descendant(of: selector, matching: find.text('الترجمة الإنجليزية')),
+      findsOneWidget,
+    );
+    await tester.tap(selector);
+    await _waitForTranslationWidget(tester, find.byType(BottomSheet));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(find.text('الفرنسية'), findsOneWidget);
   });
 
   testWidgets('English translation text remains selectable and LTR', (
@@ -434,6 +741,19 @@ Future<void> _pumpTranslationScreen(
   expect(find.text('الآية السابقة'), findsOneWidget);
 }
 
+Future<void> _waitForTranslationWidget(
+  WidgetTester tester,
+  Finder finder,
+) async {
+  for (var attempt = 0; attempt < 10 && finder.evaluate().isEmpty; attempt++) {
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 30)),
+    );
+  }
+  await tester.pump();
+}
+
 QuranTranslationStore _store(Directory root) => QuranTranslationStore(
   rootProvider: () async => root,
   databaseFactory: databaseFactoryFfi,
@@ -487,13 +807,14 @@ QuranTranslationPackageSpec _copySpec(
   QuranTranslationPackageSpec source, {
   required int size,
   required String checksum,
+  String? version,
 }) => QuranTranslationPackageSpec(
   key: source.key,
   languageCode: source.languageCode,
   title: source.title,
   publisher: source.publisher,
   sourceName: source.sourceName,
-  sourceVersion: source.sourceVersion,
+  sourceVersion: version ?? source.sourceVersion,
   sourceLastUpdatedUtc: source.sourceLastUpdatedUtc,
   downloadUri: source.downloadUri,
   downloadSizeBytes: size,

@@ -22,7 +22,16 @@ class TasbeehStateMessage {
 }
 
 class TasbeehIncrementOperation {
-  const TasbeehIncrementOperation({required this.operationId});
+  const TasbeehIncrementOperation({
+    required this.operationId,
+    this.action = 'increment',
+    this.phraseId,
+    this.phraseText,
+    this.restoreCount,
+  });
+  final String action;
+  final String? phraseId, phraseText;
+  final int? restoreCount;
 
   final String operationId;
 }
@@ -83,12 +92,20 @@ class TasbeehOverlayMessenger {
   }
 
   static Future<TasbeehOperationReply?> sendIncrementOperation(
-    String operationId,
-  ) async {
+    String operationId, {
+    String action = "increment",
+    String? phraseId,
+    String? phraseText,
+    int? restoreCount,
+  }) async {
     final rawReply = await FlutterOverlayWindow.shareData({
       'type': 'increment_operation',
       'source': sourceOverlay,
       'opId': operationId,
+      'action': action,
+      'phraseId': phraseId,
+      'phraseText': phraseText,
+      'restoreCount': restoreCount,
     });
     if (rawReply is! Map || rawReply['type'] != 'operation_reply') {
       return null;
@@ -173,7 +190,17 @@ class TasbeehOverlayMessenger {
     }
     final operationId = message['opId'];
     if (operationId is! String || operationId.isEmpty) return null;
-    return TasbeehIncrementOperation(operationId: operationId);
+    final action = message['action'] as String? ?? 'increment';
+    if (!['increment', 'reset', 'restore', 'phrase'].contains(action)) {
+      return null;
+    }
+    return TasbeehIncrementOperation(
+      operationId: operationId,
+      action: action,
+      phraseId: message['phraseId'] as String?,
+      phraseText: message['phraseText'] as String?,
+      restoreCount: message['restoreCount'] as int?,
+    );
   }
 
   static Map<String, Object?> _settingsUpdateMap(
@@ -204,6 +231,7 @@ class TasbeehOverlayMessenger {
         'selectedDhikrId': message['selectedDhikrId'],
         'selectedDhikrText': message['selectedDhikrText'],
         'sessionCounts': message['sessionCounts'],
+        'continuousSession': message['continuousSession'],
       }),
       source: source is String ? source : '',
       revision: rawRevision is int ? rawRevision : 0,

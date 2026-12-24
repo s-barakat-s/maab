@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/tasbeeh/application/tasbeeh_controller.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/screens/tasbeeh_home_screen.dart';
@@ -10,6 +11,7 @@ void main() {
   const focusChannel = MethodChannel('tasbeh/focus_mode');
 
   setUp(() {
+    SharedPreferences.setMockInitialValues({});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(focusChannel, (_) async => null);
   });
@@ -57,7 +59,7 @@ void main() {
     expect(chromeHeight(), 1);
     final normalCountSize = countSize();
 
-    await tester.tap(find.text('وضع التركيز'));
+    await tester.tap(find.byTooltip('وضع التركيز'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 480));
 

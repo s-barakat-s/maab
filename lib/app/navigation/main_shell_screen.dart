@@ -8,9 +8,9 @@ import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_settings.dart';
 import 'package:tasbeh/features/adhkar/presentation/screens/adhkar_categories_screen.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/screens/floating_tasbeeh_settings_screen.dart';
 import 'package:tasbeh/features/journey/presentation/screens/journey_screen.dart';
+import 'package:tasbeh/features/calendar/presentation/screens/hijri_calendar_screen.dart';
 import 'package:tasbeh/app/navigation/app_placeholder_screen.dart';
 import 'package:tasbeh/core/assets/rafiqi_icons.dart';
-import 'package:tasbeh/features/radio/application/radio_audio_runtime.dart';
 import 'package:tasbeh/features/radio/presentation/radio_feature_scope.dart';
 import 'package:tasbeh/features/radio/presentation/radio_routes.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/screens/tasbeeh_home_screen.dart';
@@ -19,9 +19,13 @@ import 'package:tasbeh/features/tasbeeh/presentation/screens/manual_tasbeeh_logg
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/widgets/app_bottom_nav_bar.dart';
 import 'package:tasbeh/features/settings/presentation/screens/appearance_screen.dart';
+import 'package:tasbeh/features/settings/presentation/screens/more_screen.dart';
 import 'package:tasbeh/features/adhkar/data/repositories/adhkar_local_repository.dart';
 import 'package:tasbeh/features/adhkar/presentation/screens/wird_reader_screen.dart';
 import 'package:tasbeh/features/home/presentation/home_screen.dart';
+import 'package:tasbeh/features/home/data/repositories/quick_access_preferences_repository.dart';
+import 'package:tasbeh/features/home/domain/home_feature.dart';
+import 'package:tasbeh/features/home/presentation/models/home_feature_item.dart';
 import 'package:tasbeh/features/quran/presentation/quran_index_screen.dart';
 import 'package:tasbeh/features/quran/presentation/dev_research_quran_entry.dart';
 import 'package:tasbeh/features/quran/presentation/quran_routes.dart';
@@ -59,11 +63,9 @@ class MainShellScreen extends StatefulWidget {
   final bool adhkarSoundEnabled;
   final ValueChanged<bool> onAdhkarSoundChanged;
 
-  /// True while the Radio tab's embedded vintage cabinet is the visible
-  /// main-shell surface AND Radio is the current audio owner. Maintained
-  /// by this shell and consumed by the shared player overlay so the
-  /// redundant Radio mini player is suppressed only for Radio-owned
-  /// sessions — never for an active Quran or Adhkar mini player.
+  /// Shared-player compatibility notifier. Radio now opens as a named route,
+  /// so route-scoped suppression owns that case and the main shell keeps this
+  /// notifier false.
   final ValueNotifier<bool> radioCabinetNotifier;
 
   @visibleForTesting
@@ -80,9 +82,17 @@ class _MainShellScreenState extends State<MainShellScreen>
   TasbeehController get _tasbeeh => TasbeehAppScope.controller;
   int _tabIndex = 0;
   bool _tasbeehInitialized = false;
-  bool _radioOwnershipRelayAttached = false;
   final _visitedTabs = <int>{0};
   int _homeRefreshGeneration = 0;
+  bool _adhkarNavBarVisible = true;
+  final _quickAccess = QuickAccessPreferencesRepository();
+  int? _shortcutReturnTab;
+
+  void _openShortcutTab(int index) {
+    final origin = _tabIndex;
+    _selectTab(index);
+    if (index != origin) _shortcutReturnTab = origin;
+  }
 
   @override
   void initState() {
@@ -102,6 +112,7 @@ class _MainShellScreenState extends State<MainShellScreen>
   }
 
   void _selectTab(int index) {
+    _shortcutReturnTab = null;
     final isWarmQuranReopen =
         index == 2 && _tabIndex != 2 && _visitedTabs.contains(2);
     if (index == 2 && _tabIndex != 2) {
@@ -113,13 +124,7 @@ class _MainShellScreenState extends State<MainShellScreen>
       _tabIndex = index;
       _visitedTabs.add(index);
     });
-    _syncRadioCabinetNotifier();
-    // The Radio runtime is constructed during the first Radio-tab build;
-    // attach its ownership relay right after that first frame so the
-    // cabinet suppression stays live from the very first session.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _attachRadioOwnershipRelay();
-    });
+    widget.radioCabinetNotifier.value = false;
     if (isWarmQuranReopen) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
@@ -129,27 +134,6 @@ class _MainShellScreenState extends State<MainShellScreen>
     }
   }
 
-  /// True while the Radio tab's embedded cabinet is the visible shell
-  /// surface and Radio owns the shared audio session.
-  void _syncRadioCabinetNotifier() {
-    widget.radioCabinetNotifier.value =
-        _tabIndex == 4 &&
-        RadioAudioRuntime.exists &&
-        RadioAudioRuntime.instance.ownsSharedMediaSession;
-  }
-
-  /// Listens to the shared Radio runtime only after the feature has
-  /// actually been used, so the application bootstrap never constructs
-  /// Radio.
-  void _attachRadioOwnershipRelay() {
-    if (_radioOwnershipRelayAttached || !RadioAudioRuntime.exists) return;
-    _radioOwnershipRelayAttached = true;
-    RadioAudioRuntime.instance.addListener(_syncRadioCabinetNotifier);
-  }
-
-  /// The former More tab's only functionality — appearance settings —
-  /// stays reachable from the Home settings gear; the Radio tab replaced
-  /// the bottom-navigation destination.
   Future<void> _openAppearanceSettings() async {
     await Navigator.of(context).push<void>(
       PageRouteBuilder(
@@ -210,12 +194,41 @@ class _MainShellScreenState extends State<MainShellScreen>
     ).push<void>(MaterialPageRoute(builder: (_) => const JourneyScreen()));
   }
 
+  Future<void> _openCalendar() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(builder: (_) => const HijriCalendarScreen()),
+    );
+  }
+
+  Future<void> _openDailyWird() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AppDecorativeBackground(
+          child: DailyWirdFeatureScreen(onOpenAdhkar: _openAdhkarReader),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openDailyDhikr() async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            const AppDecorativeBackground(child: DailyDhikrFeatureScreen()),
+      ),
+    );
+  }
+
+  Future<void> _openRadio() async {
+    await Navigator.of(
+      context,
+    ).push<void>(radioFeatureRoute(scope: RadioFeatureScope.instance));
+  }
+
   @override
   void dispose() {
+    _quickAccess.dispose();
     WidgetsBinding.instance.removeObserver(this);
-    if (_radioOwnershipRelayAttached) {
-      RadioAudioRuntime.instance.removeListener(_syncRadioCabinetNotifier);
-    }
     super.dispose();
   }
 
@@ -371,10 +384,81 @@ class _MainShellScreenState extends State<MainShellScreen>
     setState(() => _homeRefreshGeneration++);
   }
 
+  List<HomeFeatureItem> _featureItems() => [
+    HomeFeatureItem(
+      feature: HomeFeature.adhkar,
+      label: 'الأذكار',
+      icon: RafiqiIcons.adhkar,
+      tabIndex: 1,
+      onTap: () => _openShortcutTab(1),
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.quran,
+      label: 'القرآن الكريم',
+      icon: RafiqiIcons.quran,
+      tabIndex: 2,
+      onTap: () => _openShortcutTab(2),
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.prayerTimes,
+      label: 'مواقيت الصلاة',
+      icon: RafiqiIcons.adhan,
+      onTap: () => _selectTab(3),
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.tasbeeh,
+      label: 'التسبيح',
+      icon: RafiqiIcons.tasbeeh,
+      onTap: _openTasbeeh,
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.dailyWird,
+      label: 'وردك اليوم',
+      icon: RafiqiIcons.customWird,
+      onTap: _openDailyWird,
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.dailyDhikr,
+      label: 'ذكر اليوم',
+      icon: RafiqiIcons.morningAdhkar,
+      onTap: _openDailyDhikr,
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.radio,
+      label: 'الإذاعة',
+      icon: RafiqiIcons.radio,
+      onTap: _openRadio,
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.journey,
+      label: 'رحلتي',
+      icon: RafiqiIcons.journey,
+      onTap: _openJourney,
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.calendar,
+      label: 'التقويم الهجري',
+      icon: RafiqiIcons.calendar,
+      onTap: _openCalendar,
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.tasbeehStatistics,
+      label: 'الإحصائيات',
+      icon: null,
+      fallbackIcon: Icons.query_stats_rounded,
+      onTap: _openTasbeehStatistics,
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.appearance,
+      label: 'المظهر',
+      icon: RafiqiIcons.themePalette,
+      onTap: _openAppearanceSettings,
+    ),
+  ];
+
   @override
   Widget build(BuildContext context) {
-    // Re-attaches on the first shell build after Radio has been used.
-    _attachRadioOwnershipRelay();
+    final featureItems = _featureItems();
     final pages = [
       HomeScreen(
         key: ValueKey('home-$_homeRefreshGeneration'),
@@ -382,13 +466,20 @@ class _MainShellScreenState extends State<MainShellScreen>
         onOpenAdhkar: _openAdhkarReader,
         onOpenJourney: _openJourney,
         onOpenPrayerTimes: () => _selectTab(3),
-        // The settings gear keeps the former More tab's appearance
-        // settings reachable after Radio replaced the tab destination.
-        onOpenMore: _openAppearanceSettings,
-        onOpenRadio: () => _selectTab(4),
+        onOpenMore: () => _selectTab(4),
+        onOpenRadio: _openRadio,
         onOpenQuran: _openQuran,
+        availableFeatures: featureItems,
+        quickAccess: _quickAccess,
       ),
       AdhkarCategoriesScreen(
+        active: _tabIndex == 1,
+        onNavBar: (visible) {
+          if (mounted && _adhkarNavBarVisible != visible) {
+            setState(() => _adhkarNavBarVisible = visible);
+          }
+        },
+        navBarHeight: 96 + ApplicationPlayerOverlay.bottomInsetOf(context),
         vibrationEnabled: widget.adhkarVibrationEnabled,
         soundEnabled: widget.adhkarSoundEnabled,
       ),
@@ -400,20 +491,19 @@ class _MainShellScreenState extends State<MainShellScreen>
         title: 'مواقيت الصلاة',
         message: 'قريبًا: مواقيت الصلاة والتنبيه بموعد الأذان',
       ),
-      // Radio tab: mounted lazily on the first explicit selection. The
-      // widget config below is created only when the slot has been
-      // visited; the runtime singleton itself is constructed by that
-      // first build, never by application bootstrap. State (scroll,
-      // browsing, timers) is retained by the IndexedStack across tab
-      // switches; leaving the tab never stops playback.
-      const SizedBox.shrink(),
+      MoreScreen(
+        features: featureItems,
+        quickAccess: _quickAccess,
+        active: _tabIndex == 4,
+      ),
     ];
 
     final dark = Theme.of(context).brightness == Brightness.dark;
     return PopScope(
       canPop: _tabIndex == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _tabIndex != 0) _selectTab(0);
+        if (_tabIndex == 1 && !_adhkarNavBarVisible) return;
+        if (!didPop && _tabIndex != 0) _selectTab(_shortcutReturnTab ?? 0);
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: SystemUiOverlayStyle(
@@ -427,6 +517,7 @@ class _MainShellScreenState extends State<MainShellScreen>
         ),
         child: Scaffold(
           extendBody: true,
+          resizeToAvoidBottomInset: _tabIndex != 1,
           backgroundColor: Colors.transparent,
           body: Stack(
             children: [
@@ -441,26 +532,18 @@ class _MainShellScreenState extends State<MainShellScreen>
                             TickerMode(
                               enabled: index == _tabIndex,
                               child: _visitedTabs.contains(index)
-                                  ? (index == 4
-                                        // Reusing the single feature entry
-                                        // and scope; a fresh widget config
-                                        // per build updates the retained
-                                        // element in place, preserving the
-                                        // Radio browsing state.
-                                        ? radioFeatureEntry(
-                                            scope: RadioFeatureScope.instance,
-                                          )
-                                        : pages[index])
+                                  ? pages[index]
                                   : const SizedBox.shrink(),
                             ),
                         ],
                       ),
                     ),
                     SizedBox(
-                      height:
-                          96 +
-                          MediaQuery.paddingOf(context).bottom +
-                          ApplicationPlayerOverlay.bottomInsetOf(context),
+                      height: _tabIndex == 1
+                          ? 0
+                          : 96 +
+                                MediaQuery.paddingOf(context).bottom +
+                                ApplicationPlayerOverlay.bottomInsetOf(context),
                     ),
                   ],
                 ),
@@ -471,9 +554,19 @@ class _MainShellScreenState extends State<MainShellScreen>
                 bottom: 16,
                 child: SafeArea(
                   top: false,
-                  child: AppBottomNavBar(
-                    currentIndex: _tabIndex,
-                    onChanged: _selectTab,
+                  child: IgnorePointer(
+                    ignoring: _tabIndex == 1 && !_adhkarNavBarVisible,
+                    child: AnimatedSlide(
+                      duration: const Duration(milliseconds: 350),
+                      curve: Curves.easeInOutCubic,
+                      offset: _tabIndex == 1 && !_adhkarNavBarVisible
+                          ? const Offset(0, 2)
+                          : Offset.zero,
+                      child: AppBottomNavBar(
+                        currentIndex: _tabIndex,
+                        onChanged: _selectTab,
+                      ),
+                    ),
                   ),
                 ),
               ),

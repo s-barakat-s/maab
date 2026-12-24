@@ -128,7 +128,7 @@ class _DayDetailsState extends State<_DayDetails> {
                 child: Text(
                   '${ArabicNumerals.integer(widget.date.day)} ${_monthName(widget.date.month)}',
                   style: const TextStyle(
-                    fontFamily: AppFonts.display,
+                    fontFamily: AppFonts.primary,
                     fontSize: 27,
                     fontWeight: FontWeight.w700,
                   ),

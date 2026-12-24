@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_settings.dart';
-import 'package:tasbeh/features/tasbeeh/presentation/overlay/overlay_dimensions.dart';
+import 'package:tasbeh/features/floating_misbaha/domain/floating_motion.dart';
+import 'tasbeeh_overlay_layout_controller.dart';
+import 'package:tasbeh/features/tasbeeh/presentation/overlay/floating_window_layout.dart';
 
 class TasbeehOverlayLauncher {
   const TasbeehOverlayLauncher._();
@@ -19,56 +21,31 @@ class TasbeehOverlayLauncher {
   }
 
   static Future<void> showOverlay(TasbeehSettings settings) async {
-    final sideConfig = _configForSide(settings.floatingSide);
-    final config = configForScale(settings.sizeScale);
-    final width = config.overlayWidth.round();
-    final height = config.overlayHeight.round();
-    const startPosition = OverlayPosition(0, 0);
-
-    debugPrint(
-      'Starting overlay: mode=${settings.overlayMode}, '
-      'sizeScale=${settings.sizeScale.toStringAsFixed(2)}, '
-      'side=${settings.floatingSide}, '
-      'width=$width, '
-      'height=$height, '
-      'dprConversion=false, '
-      'enableDrag=true, '
-      'alignment=${sideConfig.alignment.name}, '
-      'positionGravity=${sideConfig.positionGravity.name}, '
-      'startPosition=$startPosition',
+    final metrics = await TasbeehOverlayLayoutController.screenGeometry();
+    final ratio = metrics.pixelRatio;
+    final screen = metrics.size;
+    final window =
+        FloatingWindow.rest *
+        FloatingWindowLayout.fitScale(settings.sizeScale, screen);
+    final width = (window.width * ratio).round();
+    final height = (window.height * ratio).round();
+    final startPosition = OverlayPosition(
+      settings.floatingSide == TasbeehSettings.sideLeft
+          ? 0
+          : screen.width - window.width,
+      (screen.height - window.height) / 2,
     );
-
     await FlutterOverlayWindow.showOverlay(
       height: height,
       width: width,
-      alignment: sideConfig.alignment,
+      alignment: OverlayAlignment.topLeft,
       flag: OverlayFlag.defaultFlag,
       visibility: NotificationVisibility.visibilityPublic,
       overlayTitle: 'Floating Tasbeeh',
       overlayContent: 'Tasbeeh overlay is running',
       enableDrag: true,
-      positionGravity: sideConfig.positionGravity,
+      positionGravity: PositionGravity.auto,
       startPosition: startPosition,
     );
   }
-
-  static _OverlaySideConfig _configForSide(String side) {
-    final isLeft = side == TasbeehSettings.sideLeft;
-    return _OverlaySideConfig(
-      alignment: isLeft
-          ? OverlayAlignment.centerLeft
-          : OverlayAlignment.centerRight,
-      positionGravity: PositionGravity.auto,
-    );
-  }
-}
-
-class _OverlaySideConfig {
-  const _OverlaySideConfig({
-    required this.alignment,
-    required this.positionGravity,
-  });
-
-  final OverlayAlignment alignment;
-  final PositionGravity positionGravity;
 }

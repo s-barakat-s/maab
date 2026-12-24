@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:sqflite_common/utils/utils.dart';
+import 'package:tasbeh/features/quran/data/content_packs/quran_content_pack_lifecycle.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/translations/quran_translation.dart';
 
@@ -194,7 +195,7 @@ final class QuranTranslationStore {
     QuranTranslationPackageSpec spec,
   ) async {
     final paths = await _paths(spec);
-    await _recover(paths);
+    await paths.recover();
     if (await paths.staging.exists()) {
       await paths.staging.delete(recursive: true);
     }
@@ -239,64 +240,87 @@ final class QuranTranslationStore {
     QuranTranslationPackageSpec spec,
     QuranTranslationDownloadClient downloader, {
     required TranslationProgressCallback onProgress,
+    void Function(QuranContentPackPhase)? onPhase,
   }) async {
     final paths = await _paths(spec);
-    await _recover(paths);
-    if (await paths.staging.exists()) {
-      await paths.staging.delete(recursive: true);
-    }
-    await paths.staging.create(recursive: true);
-    final databaseFile = File(p.join(paths.staging.path, _databaseName));
-    Database? database;
     try {
-      await downloader.download(
-        spec.downloadUri,
-        databaseFile,
-        onProgress: onProgress,
-      );
-      if (await databaseFile.length() != spec.downloadSizeBytes ||
-          await _checksum(databaseFile) != spec.sourceSha256) {
-        throw const QuranTranslationException(
-          QuranTranslationFailureKind.integrity,
-          'Downloaded QuranEnc file identity mismatch.',
-        );
-      }
-      database = await _databaseFactory.openDatabase(
-        databaseFile.path,
-        options: OpenDatabaseOptions(readOnly: false, singleInstance: false),
-      );
-      await database.rawQuery('PRAGMA journal_mode = DELETE');
-      await _verifyDatabase(database, spec, requireLookupIndex: false);
-      await database.execute(
-        'CREATE UNIQUE INDEX IF NOT EXISTS $_lookupIndex '
-        'ON translations(sura, aya)',
-      );
-      await _verifyDatabase(database, spec, requireLookupIndex: true);
-      await database.close();
-      database = null;
+      return await installQuranContentPack(
+        paths: paths,
+        filename: _databaseName,
+        spec: QuranContentPackSpec(
+          resourceId: spec.key,
+          contentType: 'translation',
+          languageCode: spec.languageCode,
+          title: spec.title,
+          sourceName: spec.sourceName,
+          sourceVersion: spec.sourceVersion,
+          downloadUri: spec.downloadUri,
+          downloadSizeBytes: spec.downloadSizeBytes,
+          sourceSha256: spec.sourceSha256,
+          schemaVersion: 1,
+        ),
+        onPhase: onPhase,
+        download: (file) =>
+            downloader.download(spec.downloadUri, file, onProgress: onProgress),
+        prepare: (databaseFile, staging) async {
+          Database? database;
+          try {
+            database = await _databaseFactory.openDatabase(
+              databaseFile.path,
+              options: OpenDatabaseOptions(
+                readOnly: false,
+                singleInstance: false,
+              ),
+            );
+            await database.rawQuery('PRAGMA journal_mode = DELETE');
+            await validateContentPack(
+              () => _verifyDatabase(database!, spec, requireLookupIndex: false),
+            );
+            await database.execute(
+              'CREATE UNIQUE INDEX IF NOT EXISTS $_lookupIndex '
+              'ON translations(sura, aya)',
+            );
+            await validateContentPack(
+              () => _verifyDatabase(database!, spec, requireLookupIndex: true),
+            );
+            await database.close();
+            database = null;
 
-      final installedSize = await databaseFile.length();
-      final installedChecksum = await _checksum(databaseFile);
-      final metadata = QuranTranslationInstallMetadata(
-        key: spec.key,
-        languageCode: spec.languageCode,
-        title: spec.title,
-        publisher: spec.publisher,
-        sourceName: spec.sourceName,
-        downloadUri: spec.downloadUri,
-        sourceVersion: spec.sourceVersion,
-        sourceLastUpdatedUtc: spec.sourceLastUpdatedUtc,
-        sourceSha256: spec.sourceSha256,
-        sourceSizeBytes: spec.downloadSizeBytes,
-        installedSha256: installedChecksum,
-        installedSizeBytes: installedSize,
-        installedAtUtc: DateTime.now().toUtc(),
+            final installedSize = await databaseFile.length();
+            final installedChecksum = await _checksum(databaseFile);
+            final metadata = QuranTranslationInstallMetadata(
+              key: spec.key,
+              languageCode: spec.languageCode,
+              title: spec.title,
+              publisher: spec.publisher,
+              sourceName: spec.sourceName,
+              downloadUri: spec.downloadUri,
+              sourceVersion: spec.sourceVersion,
+              sourceLastUpdatedUtc: spec.sourceLastUpdatedUtc,
+              sourceSha256: spec.sourceSha256,
+              sourceSizeBytes: spec.downloadSizeBytes,
+              installedSha256: installedChecksum,
+              installedSizeBytes: installedSize,
+              installedAtUtc: DateTime.now().toUtc(),
+            );
+            await File(
+              p.join(staging.path, _metadataName),
+            ).writeAsString(jsonEncode(metadata.toJson()), flush: true);
+            return metadata;
+          } finally {
+            await database?.close();
+          }
+        },
       );
-      await File(
-        p.join(paths.staging.path, _metadataName),
-      ).writeAsString(jsonEncode(metadata.toJson()), flush: true);
-      await _activate(paths);
-      return metadata;
+    } on QuranContentPackException catch (error) {
+      if (error.cause is QuranTranslationException) throw error.cause;
+      throw QuranTranslationException(
+        _isNoSpace(error.cause)
+            ? QuranTranslationFailureKind.insufficientStorage
+            : QuranTranslationFailureKind.integrity,
+        'The translation package could not be verified or activated.',
+        error,
+      );
     } on QuranTranslationException {
       rethrow;
     } on Object catch (error) {
@@ -312,59 +336,18 @@ final class QuranTranslationStore {
         'The translation package could not be verified or activated.',
         error,
       );
-    } finally {
-      await database?.close();
-      if (await paths.staging.exists()) {
-        await paths.staging.delete(recursive: true);
-      }
-      await _recover(paths);
     }
   }
 
   Future<void> remove(QuranTranslationPackageSpec spec) async {
     final paths = await _paths(spec);
-    for (final directory in [paths.staging, paths.backup, paths.active]) {
-      if (await directory.exists()) await directory.delete(recursive: true);
-    }
+    await paths.remove();
   }
 
-  Future<_TranslationPaths> _paths(QuranTranslationPackageSpec spec) async {
+  Future<QuranContentPackPaths> _paths(QuranTranslationPackageSpec spec) async {
     final root = await _rootProvider();
     await root.create(recursive: true);
-    final safeKey = spec.key.replaceAll(RegExp('[^a-zA-Z0-9_-]'), '_');
-    return _TranslationPaths(
-      active: Directory(p.join(root.path, safeKey)),
-      staging: Directory(p.join(root.path, '.$safeKey.staging')),
-      backup: Directory(p.join(root.path, '.$safeKey.backup')),
-    );
-  }
-
-  Future<void> _recover(_TranslationPaths paths) async {
-    if (!await paths.active.exists() && await paths.backup.exists()) {
-      await paths.backup.rename(paths.active.path);
-    } else if (await paths.active.exists() && await paths.backup.exists()) {
-      await paths.backup.delete(recursive: true);
-    }
-  }
-
-  Future<void> _activate(_TranslationPaths paths) async {
-    if (await paths.backup.exists()) {
-      await paths.backup.delete(recursive: true);
-    }
-    if (await paths.active.exists()) {
-      await paths.active.rename(paths.backup.path);
-    }
-    try {
-      await paths.staging.rename(paths.active.path);
-    } catch (_) {
-      if (!await paths.active.exists() && await paths.backup.exists()) {
-        await paths.backup.rename(paths.active.path);
-      }
-      rethrow;
-    }
-    if (await paths.backup.exists()) {
-      await paths.backup.delete(recursive: true);
-    }
+    return QuranContentPackPaths(root, spec.key);
   }
 
   Future<QuranTranslationInstallMetadata> _readMetadata(
@@ -382,19 +365,29 @@ final class QuranTranslationStore {
     QuranTranslationInstallMetadata metadata,
     QuranTranslationPackageSpec spec,
   ) {
-    if (metadata.key != spec.key ||
-        metadata.languageCode != spec.languageCode ||
-        metadata.title != spec.title ||
-        metadata.publisher != spec.publisher ||
-        metadata.sourceName != spec.sourceName ||
-        metadata.downloadUri != spec.downloadUri ||
-        metadata.sourceVersion != spec.sourceVersion ||
-        metadata.sourceLastUpdatedUtc != spec.sourceLastUpdatedUtc ||
-        metadata.sourceSha256 != spec.sourceSha256 ||
-        metadata.sourceSizeBytes != spec.downloadSizeBytes) {
+    final previous = spec.previousInstall;
+    if (!_matchesMetadata(metadata, spec) &&
+        !(previous != null &&
+            previous.key == spec.key &&
+            _matchesMetadata(metadata, previous))) {
       throw const FormatException('Translation metadata identity mismatch');
     }
   }
+
+  bool _matchesMetadata(
+    QuranTranslationInstallMetadata metadata,
+    QuranTranslationPackageSpec spec,
+  ) =>
+      metadata.key == spec.key &&
+      metadata.languageCode == spec.languageCode &&
+      metadata.title == spec.title &&
+      metadata.publisher == spec.publisher &&
+      metadata.sourceName == spec.sourceName &&
+      metadata.downloadUri == spec.downloadUri &&
+      metadata.sourceVersion == spec.sourceVersion &&
+      metadata.sourceLastUpdatedUtc == spec.sourceLastUpdatedUtc &&
+      metadata.sourceSha256 == spec.sourceSha256 &&
+      metadata.sourceSizeBytes == spec.downloadSizeBytes;
 
   Future<void> _verifyDatabase(
     Database database,
@@ -519,18 +512,6 @@ final class _SqfliteQuranTranslationRepository
 
   @override
   Future<void> close() => _database.close();
-}
-
-final class _TranslationPaths {
-  const _TranslationPaths({
-    required this.active,
-    required this.staging,
-    required this.backup,
-  });
-
-  final Directory active;
-  final Directory staging;
-  final Directory backup;
 }
 
 String _requiredString(Map<String, dynamic> json, String key) {
