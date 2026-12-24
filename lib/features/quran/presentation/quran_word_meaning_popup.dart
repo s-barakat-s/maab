@@ -124,14 +124,15 @@ final class QuranWordMeaningPopupCard extends StatelessWidget {
                                 color: foreground.withValues(alpha: .78),
                               ),
                             ),
-                          Text(
-                            OfflineSerajMeaningsRepository.sourceAttribution,
-                            textAlign: TextAlign.center,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: style.sans(
-                              9.5,
-                              color: foreground.withValues(alpha: .62),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              OfflineSerajMeaningsRepository.sourceAttribution,
+                              maxLines: 1,
+                              style: style.sans(
+                                9.5,
+                                color: foreground.withValues(alpha: .62),
+                              ),
                             ),
                           ),
                         ],
