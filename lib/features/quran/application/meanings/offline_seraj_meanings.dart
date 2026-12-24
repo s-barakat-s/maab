@@ -34,6 +34,9 @@ final class QuranWordMeaningMatch {
 
   bool coversWord(int wordNumber) =>
       wordNumber >= startWord && wordNumber <= endWord;
+
+  bool _overlaps(QuranWordMeaningMatch other) =>
+      startWord <= other.endWord && other.startWord <= endWord;
 }
 
 /// Offline, checksum-verified access to QuranEnc `arabic_seraj` V1.0.0.
@@ -64,8 +67,16 @@ final class OfflineSerajMeaningsRepository {
       ayah.key.surahNumber,
       ayah.key.ayahNumber,
     );
-    return matchEntries(entries, splitAyahWords(ayah.textUthmani));
+    return matchEntries(
+      entries,
+      splitAyahWords(ayah.textUthmani).where(isAyahWord).toList(),
+    );
   }
+
+  /// Whether a piece of the ayah text is a word. The quarter mark and the sajdah
+  /// mark stand between the words but are never counted as one, neither here nor
+  /// in the page geometry.
+  static bool isAyahWord(String word) => _normalize(word).isNotEmpty;
 
   static List<String> splitAyahWords(String text) => text
       .trim()
@@ -78,48 +89,35 @@ final class OfflineSerajMeaningsRepository {
     List<QuranWordMeaningEntry> entries,
     List<String> ayahWords,
   ) {
-    final normalizedAyah = ayahWords.map(_normalize).toList(growable: false);
     final candidates = <QuranWordMeaningMatch>[];
+    final unmatched = <QuranWordMeaningEntry>[];
     for (final entry in entries) {
-      final phrase = splitAyahWords(entry.sourceText)
-          .map(_normalize)
-          .where((word) => word.isNotEmpty)
-          .toList(growable: false);
-      if (phrase.isEmpty || phrase.length > normalizedAyah.length) continue;
-
-      final starts = <int>[];
-      for (
-        var start = 0;
-        start + phrase.length <= normalizedAyah.length;
-        start++
-      ) {
-        var equal = true;
-        for (var index = 0; index < phrase.length; index++) {
-          if (normalizedAyah[start + index] != phrase[index]) {
-            equal = false;
-            break;
-          }
-        }
-        if (equal) starts.add(start);
-      }
-
+      final starts = _occurrences(entry, ayahWords, _normalize);
       // Without a source word index, repeated occurrences are ambiguous.
-      if (starts.length != 1) continue;
-      final startWord = starts.single + 1;
-      candidates.add(
-        QuranWordMeaningMatch(
-          entry: entry,
-          startWord: startWord,
-          endWord: startWord + phrase.length - 1,
-        ),
-      );
+      if (starts.isEmpty) unmatched.add(entry);
+      if (starts.length == 1) candidates.add(_match(entry, starts.single));
+    }
+    // The source writes modern spelling (تَلَهَّى، آيَةً، سَيِّئَات) where the
+    // mushaf writes its own (تَلَهَّىٰ، ءَايَةٗ، سَيِّـَٔات). What the two share is
+    // compared then, still only for a single occurrence, and never over a word
+    // that already has its meaning.
+    for (final entry in unmatched) {
+      for (final spelling in const [_sharedSpelling, _consonants]) {
+        final starts = _occurrences(entry, ayahWords, spelling);
+        if (starts.isEmpty) continue;
+        if (starts.length == 1) {
+          final match = _match(entry, starts.single);
+          if (!candidates.any(match._overlaps)) candidates.add(match);
+        }
+        break;
+      }
     }
     final conflicting = <int>{};
     for (var first = 0; first < candidates.length; first++) {
       for (var second = first + 1; second < candidates.length; second++) {
         final a = candidates[first];
         final b = candidates[second];
-        if (a.startWord <= b.endWord && b.startWord <= a.endWord) {
+        if (a._overlaps(b)) {
           conflicting
             ..add(first)
             ..add(second);
@@ -131,6 +129,53 @@ final class OfflineSerajMeaningsRepository {
         if (!conflicting.contains(index)) candidates[index],
     ]);
   }
+
+  /// Every start of the entry's phrase in the ayah, compared in one spelling.
+  static List<int> _occurrences(
+    QuranWordMeaningEntry entry,
+    List<String> ayahWords,
+    String Function(String) spelling,
+  ) {
+    final phrase = splitAyahWords(
+      entry.sourceText.replaceAll('...', ' '),
+    ).where(isAyahWord).map(spelling).toList(growable: false);
+    // A word that spells to nothing could stand for any other.
+    if (phrase.isEmpty || phrase.contains('')) return const [];
+    final ayah = ayahWords.map(spelling).toList(growable: false);
+    return [
+      for (var start = 0; start + phrase.length <= ayah.length; start++)
+        if (listEquals(ayah.sublist(start, start + phrase.length), phrase))
+          start,
+    ];
+  }
+
+  static QuranWordMeaningMatch _match(QuranWordMeaningEntry entry, int start) =>
+      QuranWordMeaningMatch(
+        entry: entry,
+        startWord: start + 1,
+        endWord:
+            start +
+            splitAyahWords(
+              entry.sourceText.replaceAll('...', ' '),
+            ).where(isAyahWord).length,
+      );
+
+  static final _alefs = RegExp('[\u0621\u0627]');
+  static final _longVowels = RegExp('[\u0648\u064A]');
+
+  /// Without the alefs and hamzas, which the two spellings place differently.
+  static String _sharedSpelling(String word) =>
+      _normalize(_smallLetters(word)).replaceAll(_alefs, '');
+
+  /// The consonants alone.
+  static String _consonants(String word) =>
+      _sharedSpelling(word).replaceAll(_longVowels, '');
+
+  /// The small waw and yeh of the mushaf are letters of the word.
+  static String _smallLetters(String word) => word
+      .replaceAll('\u06E5', '\u0648')
+      .replaceAll('\u06E6', '\u064A')
+      .replaceAll('\u06E7', '\u064A');
 
   static String _normalize(String input) {
     // Uthmani hamza seats: tatweel + hamza above/below stands for ؤ / ئ.

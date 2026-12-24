@@ -143,22 +143,18 @@ void main() {
       globalIndex: 1,
       textUthmani: '\u06DE وَٱضْرِبْ لَهُم جَنَّتَيْنِ',
     );
-    final lookup = meaningLookupAyah(ayah);
-    final match = OfflineSerajMeaningsRepository.matchEntries(
-      const [
-        QuranWordMeaningEntry(sourceText: 'جَنَّتَيْنِ', meaning: 'حَدِيقَتَيْنِ'),
-      ],
-      OfflineSerajMeaningsRepository.splitAyahWords(lookup.textUthmani),
-    ).single;
+    final words = OfflineSerajMeaningsRepository.splitAyahWords(
+      ayah.textUthmani,
+    ).where(OfflineSerajMeaningsRepository.isAyahWord).toList();
+    final match = OfflineSerajMeaningsRepository.matchEntries(const [
+      QuranWordMeaningEntry(
+        sourceText: 'جَنَّتَيْنِ',
+        meaning: 'حَدِيقَتَيْنِ',
+      ),
+    ], words).single;
 
+    expect(words, hasLength(3));
     expect(match.startWord, 3);
-    expect(lookup.key, ayah.key);
-    const plain = QuranAyah(
-      key: AyahKey(18, 33),
-      globalIndex: 2,
-      textUthmani: 'كِلْتَا ٱلْجَنَّتَيْنِ',
-    );
-    expect(identical(meaningLookupAyah(plain), plain), isTrue);
   });
 
   testWidgets(

@@ -50,6 +50,42 @@ void main() {
       expect(matches.single.entry.meaning, 'الكامل الحياة القائم بنفسه.');
     });
 
+    test('the quarter and sajdah marks are not words', () {
+      expect(OfflineSerajMeaningsRepository.isAyahWord('\u06DE'), isFalse);
+      expect(OfflineSerajMeaningsRepository.isAyahWord('\u06E9'), isFalse);
+      expect(OfflineSerajMeaningsRepository.isAyahWord('وَٱضْرِبْ'), isTrue);
+    });
+
+    test('finds a modern spelling in the mushaf spelling', () {
+      final matches = OfflineSerajMeaningsRepository.matchEntries(
+        const [
+          QuranWordMeaningEntry(sourceText: 'آيَةً', meaning: 'عَلَامَةً.'),
+        ],
+        const ['ٱجْعَل', 'لِّىٓ', 'ءَايَةً'],
+      );
+
+      expect(matches.single.startWord, 3);
+    });
+
+    test('a looser spelling never takes a repeated or taken word', () {
+      final repeated = OfflineSerajMeaningsRepository.matchEntries(
+        const [
+          QuranWordMeaningEntry(sourceText: 'آيَةً', meaning: 'عَلَامَةً.'),
+        ],
+        const ['ءَايَةً', 'لَّهُمْ', 'ءَايَةً'],
+      );
+      expect(repeated, isEmpty);
+
+      final taken = OfflineSerajMeaningsRepository.matchEntries(
+        const [
+          QuranWordMeaningEntry(sourceText: 'قَالَ', meaning: 'الأول'),
+          QuranWordMeaningEntry(sourceText: 'قَوْل', meaning: 'الثاني'),
+        ],
+        const ['قَالَ', 'رَبِّ'],
+      );
+      expect(taken.single.entry.meaning, 'الأول');
+    });
+
     test('rejects repeated occurrences instead of guessing', () {
       const entry = QuranWordMeaningEntry(
         sourceText: 'اللَّهُ',

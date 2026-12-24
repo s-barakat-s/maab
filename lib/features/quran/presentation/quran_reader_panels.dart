@@ -328,6 +328,8 @@ final class QuranAyahActionsPanel extends StatelessWidget {
     required this.canCancelListening,
     required this.onListen,
     required this.onCancelListening,
+    required this.reciterName,
+    required this.onReciter,
     required this.onTafsir,
     required this.onTranslation,
     required this.onHighlight,
@@ -349,6 +351,10 @@ final class QuranAyahActionsPanel extends StatelessWidget {
   /// Null hides listening, for builds without recitation.
   final VoidCallback? onListen;
   final VoidCallback onCancelListening;
+
+  /// Null when this build offers no choice of reciter.
+  final String? reciterName;
+  final VoidCallback onReciter;
   final VoidCallback onTafsir;
   final VoidCallback onTranslation;
   final VoidCallback onHighlight;
@@ -356,6 +362,19 @@ final class QuranAyahActionsPanel extends StatelessWidget {
   final VoidCallback onCopy;
   final VoidCallback onShare;
   final VoidCallback onClose;
+
+  Widget _listenButton(VoidCallback? onListen) => QuranPrimaryButton(
+    key: const ValueKey('mushaf-selection-listen'),
+    glyph: QuranGlyph.play,
+    height: 48,
+    busy: listening,
+    label: !listening
+        ? 'تشغيل'
+        : canCancelListening
+        ? 'إلغاء'
+        : 'لحظة…',
+    onPressed: canCancelListening ? onCancelListening : onListen,
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -374,19 +393,28 @@ final class QuranAyahActionsPanel extends StatelessWidget {
         ),
         if (onListen case final listen?) ...[
           const SizedBox(height: 10),
-          QuranPrimaryButton(
-            key: const ValueKey('mushaf-selection-listen'),
-            glyph: QuranGlyph.play,
-            height: 48,
-            busy: listening,
-            label: !listening
-                ? 'استمع من هنا'
-                : canCancelListening
-                ? 'إلغاء التنزيل'
-                : 'جارٍ التجهيز…',
-            onPressed: canCancelListening
-                ? onCancelListening
-                : whenIdle(listen),
+          Row(
+            children: [
+              // «تشغيل» is always whole; the reciter's name takes the rest.
+              if (reciterName == null)
+                Expanded(child: _listenButton(whenIdle(listen)))
+              else ...[
+                ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minWidth: MediaQuery.sizeOf(context).width < 360 ? 0 : 136,
+                  ),
+                  child: _listenButton(whenIdle(listen)),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: _ReciterButton(
+                    key: const ValueKey('mushaf-selection-reciter'),
+                    name: reciterName!,
+                    onPressed: whenIdle(onReciter),
+                  ),
+                ),
+              ],
+            ],
           ),
         ],
         const SizedBox(height: 12),
@@ -437,6 +465,65 @@ final class QuranAyahActionsPanel extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// Who recites, beside the play button: a tap changes the reciter.
+final class _ReciterButton extends StatelessWidget {
+  const _ReciterButton({
+    required this.name,
+    required this.onPressed,
+    super.key,
+  });
+
+  final String name;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = QuranReadingStyle.of(context);
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      label: 'القارئ $name، تغيير القارئ',
+      excludeSemantics: true,
+      onTap: onPressed,
+      child: Opacity(
+        opacity: onPressed == null ? .45 : 1,
+        child: Material(
+          color: style.fill,
+          borderRadius: BorderRadius.circular(24),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onPressed,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: style.sans(14).copyWith(height: 1.25),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    QuranIcon(
+                      QuranGlyph.chevronDown,
+                      size: 16,
+                      color: style.soft,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -495,17 +582,17 @@ final class QuranTajweedRule {
   const QuranTajweedRule({
     required this.name,
     required this.description,
-    required this.printed,
+    required this.onLight,
     required this.onDark,
   });
 
   final String name;
   final String description;
 
-  /// The colour on the light page, exactly as printed.
-  final Color printed;
+  /// The colour on the light page, from `qpc_tajweed_dark.frag`.
+  final Color onLight;
 
-  /// Its target in `qpc_tajweed_dark.frag`.
+  /// The colour on the dark page, from the same shader.
   final Color onDark;
 }
 
@@ -518,49 +605,49 @@ const quranTajweedRules = <QuranTajweedRule>[
   QuranTajweedRule(
     name: 'المد اللازم',
     description: 'يُمد ست حركات.',
-    printed: Color(0xFFB50000),
-    onDark: Color(0xFFEE827A),
+    onLight: Color(0xFF861822),
+    onDark: Color(0xFFDE5A70),
   ),
   QuranTajweedRule(
     name: 'المتصل والمنفصل',
     description: 'حرف مد وبعده همزة؛ يُمد ٤–٥ حركات.',
-    printed: Color(0xFFF40000),
-    onDark: Color(0xFFFF7B78),
+    onLight: Color(0xFFC62E28),
+    onDark: Color(0xFFFF8B78),
   ),
   QuranTajweedRule(
     name: 'المد العارض للسكون',
     description: 'عند الوقف على الكلمة؛ يُمد ٢ أو ٤ أو ٦ حركات.',
-    printed: Color(0xFFFF7B00),
-    onDark: Color(0xFFF3B85B),
+    onLight: Color(0xFFCB6810),
+    onDark: Color(0xFFFFA552),
   ),
   QuranTajweedRule(
     name: 'المد الطبيعي',
     description: 'يُمد حركتين دون سبب إضافي.',
-    printed: Color(0xFFCE9E00),
-    onDark: Color(0xFFE6CB73),
+    onLight: Color(0xFFA27A10),
+    onDark: Color(0xFFE2D27E),
   ),
   QuranTajweedRule(
     name: 'الغنة والإخفاء',
     description: 'صوت أنفي يُراعى عند مواضع الغنة والإخفاء.',
-    printed: Color(0xFF09B000),
+    onLight: Color(0xFF1B8443),
     onDark: Color(0xFF75D89A),
   ),
   QuranTajweedRule(
     name: 'القلقلة',
     description: 'اهتزاز صوت أحد حروف «قطب جد» عند سكونه.',
-    printed: Color(0xFF2FADFF),
+    onLight: Color(0xFF1384B8),
     onDark: Color(0xFF66D7E8),
   ),
   QuranTajweedRule(
     name: 'التفخيم',
     description: 'تغليظ صوت الحرف عند النطق به.',
-    printed: Color(0xFF3F48E6),
+    onLight: Color(0xFF2F4CB4),
     onDark: Color(0xFF78A8FF),
   ),
   QuranTajweedRule(
     name: 'لا يُنطق',
     description: 'حروف تظهر في الرسم ولا تُنطق في الموضع المحدد.',
-    printed: Color(0xFFA5A5A5),
+    onLight: Color(0xFFA19C90),
     onDark: Color(0xFF8D9A93),
   ),
 ];
@@ -633,6 +720,114 @@ final class QuranTajweedPanel extends StatelessWidget {
   }
 }
 
+/// What is left of the Tajweed card while one rule stays lit on the page.
+final class QuranTajweedRuleLabel extends StatelessWidget {
+  const QuranTajweedRuleLabel({
+    required this.rule,
+    required this.onOpen,
+    required this.onClear,
+    super.key,
+  });
+
+  final QuranTajweedRule rule;
+  final VoidCallback onOpen;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = QuranReadingStyle.of(context);
+    return DecoratedBox(
+      key: const ValueKey('quran-tajweed-rule-label'),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: style.shadow,
+      ),
+      child: Material(
+        color: style.sheet,
+        shape: StadiumBorder(side: BorderSide(color: style.line)),
+        clipBehavior: Clip.antiAlias,
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.3,
+          child: SizedBox(
+            height: 44,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Semantics(
+                    button: true,
+                    label: 'حكم ${rule.name}، فتح ألوان التجويد',
+                    excludeSemantics: true,
+                    onTap: onOpen,
+                    child: InkWell(
+                      key: const ValueKey('quran-tajweed-rule-open'),
+                      onTap: onOpen,
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          start: 16,
+                          end: 8,
+                        ),
+                        child: SizedBox(
+                          height: 44,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 11,
+                                height: 11,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: style.dark
+                                      ? rule.onDark
+                                      : rule.onLight,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Flexible(
+                                child: Text(
+                                  rule.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: style.sans(14, bold: true),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                Semantics(
+                  button: true,
+                  label: 'إظهار كل الأحكام',
+                  excludeSemantics: true,
+                  onTap: onClear,
+                  child: InkWell(
+                    key: const ValueKey('quran-tajweed-rule-clear'),
+                    onTap: onClear,
+                    child: SizedBox(
+                      width: 46,
+                      height: 44,
+                      child: Center(
+                        child: QuranIcon(
+                          QuranGlyph.close,
+                          size: 15,
+                          color: style.soft,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 final class _TajweedChip extends StatelessWidget {
   const _TajweedChip({
     required this.index,
@@ -673,7 +868,7 @@ final class _TajweedChip extends StatelessWidget {
                     height: 11,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: style.dark ? rule.onDark : rule.printed,
+                      color: style.dark ? rule.onDark : rule.onLight,
                       border: selected
                           ? Border.all(
                               color: style.onPrimary,

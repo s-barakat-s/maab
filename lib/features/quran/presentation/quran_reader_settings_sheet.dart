@@ -43,7 +43,11 @@ Future<void> showQuranReciterSelectionSheet(
             ),
           ),
           if (onOpenReaderSettings != null) ...[
-            const Divider(height: 24),
+            Divider(
+              height: 24,
+              thickness: 1,
+              color: QuranReadingStyle.of(context).line,
+            ),
             ListTile(
               contentPadding: const EdgeInsets.symmetric(horizontal: 4),
               title: const Text('إعدادات العرض'),

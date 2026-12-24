@@ -1191,6 +1191,46 @@ void main() {
     },
   );
 
+  testWidgets('closing the Tajweed card keeps the chosen rule on the page', (
+    tester,
+  ) async {
+    await _pumpReader(
+      tester,
+      action: _FakeAudioAction(),
+      withInitialSelection: false,
+      surfaceSize: const Size(320, 640),
+      textScale: 1.3,
+    );
+    final panel = find.byKey(const ValueKey('quran-tajweed-guide-panel'));
+    final label = find.byKey(const ValueKey('quran-tajweed-rule-label'));
+
+    await tester.tap(find.byKey(const ValueKey('quran-tool-tajweed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('quran-tajweed-guide-entry-2')));
+    await tester.pumpAndSettle();
+    expect(label, findsNothing);
+
+    // The card leaves, the whole page shows, and the rule stays.
+    await tester.tap(find.byKey(const ValueKey('quran-tajweed-guide-close')));
+    await tester.pumpAndSettle();
+    expect(panel, findsNothing);
+    expect(label, findsOneWidget);
+    _expectToolbarVisibility(tester, normal: false, context: false);
+
+    // Its name opens the card again on the same rule.
+    await tester.tap(find.byKey(const ValueKey('quran-tajweed-rule-open')));
+    await tester.pumpAndSettle();
+    expect(panel, findsOneWidget);
+    expect(find.textContaining('عند الوقف على الكلمة'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('quran-tajweed-guide-close')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('quran-tajweed-rule-clear')));
+    await tester.pumpAndSettle();
+    expect(label, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('selection panel exposes every action and close', (
     tester,
   ) async {

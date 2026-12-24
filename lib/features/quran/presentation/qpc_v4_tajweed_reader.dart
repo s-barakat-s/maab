@@ -328,9 +328,7 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     final matchesByAyah = await Future.wait([
       for (final ayah in ayahs)
         if (ayah != null)
-          OfflineSerajMeaningsRepository.instance.resolveAyah(
-            meaningLookupAyah(ayah),
-          ),
+          OfflineSerajMeaningsRepository.instance.resolveAyah(ayah),
     ]);
     final resolved = <WordKey, QuranWordMeaningMatch>{};
     final ambiguous = <WordKey>{};
@@ -449,18 +447,24 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
 
   void _openTajweedGuide() {
     _meaningSelection.dismiss();
-    setState(() {
-      _tajweedGuideOpen = true;
-      _tajweedRule = null;
-    });
+    setState(() => _tajweedGuideOpen = true);
   }
 
+  /// Puts the card away. A chosen rule stays lit on the page, with nothing over
+  /// it but a small label that brings the card back or ends the rule.
   void _closeTajweedGuide() {
     if (!_tajweedGuideOpen) return;
     setState(() {
       _tajweedGuideOpen = false;
-      _tajweedRule = null;
+      if (_tajweedRule != null) {
+        _controlMode = _ReaderControlMode.immersiveHidden;
+      }
     });
+  }
+
+  void _clearTajweedRule() {
+    if (_tajweedRule == null) return;
+    setState(() => _tajweedRule = null);
   }
 
   void _handlePlaybackChanged() {
@@ -2448,6 +2452,14 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
               ),
             ),
           ),
+          if (_tajweedRule case final rule?
+              when !contextPanelVisible && !normalControlsVisible)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: bottomInset - 4,
+              child: Center(child: _buildTajweedLabel(rule)),
+            ),
           if (_window[_pageNumber]?.page case final ribbonPage?)
             IgnorePointer(
               key: const ValueKey('quran-ribbon-visibility'),
@@ -2527,11 +2539,18 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
         ),
       ),
       builder: (context, selectedMeaningWord, child) => PopScope(
-        canPop: selectedMeaningWord == null && !_tajweedGuideOpen,
+        canPop:
+            selectedMeaningWord == null &&
+            !_tajweedGuideOpen &&
+            _tajweedRule == null,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
           _meaningSelection.dismiss();
-          _closeTajweedGuide();
+          if (_tajweedGuideOpen) {
+            _closeTajweedGuide();
+          } else {
+            _clearTajweedRule();
+          }
         },
         child: child!,
       ),
@@ -2553,6 +2572,15 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     );
   }
 
+  Widget _buildTajweedLabel(int rule) => Directionality(
+    textDirection: TextDirection.rtl,
+    child: QuranTajweedRuleLabel(
+      rule: quranTajweedRules[rule],
+      onOpen: _openTajweedGuide,
+      onClear: _clearTajweedRule,
+    ),
+  );
+
   Widget _buildReadingControls(bool visible) {
     final runtime = _audioRuntime;
     final controller = runtime?.controller;
@@ -2573,6 +2601,10 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
             onClose: _toggleLiveTranslation,
           ),
           const SizedBox(height: 8),
+        ],
+        if (_tajweedRule case final rule? when visible) ...[
+          _buildTajweedLabel(rule),
+          const SizedBox(height: 10),
         ],
         if (playbackActive) ...[
           QuranReaderPrimaryAudioBar(
@@ -2636,6 +2668,7 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
                 glyph: QuranGlyph.tajweed,
                 label: 'التجويد',
                 hint: 'أحكام التجويد',
+                active: _tajweedRule != null,
                 onPressed: _openTajweedGuide,
               ),
               QuranTool(
@@ -2677,6 +2710,8 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
         ? null
         : _listenToAyahSelection,
     onCancelListening: () => widget.audioAction?.cancelDownload(),
+    reciterName: _audioRuntime?.selectedReciter.nameArabic,
+    onReciter: _showReciterSelector,
     onTafsir: _showTafsirSelection,
     onTranslation: _showTranslationSelection,
     onHighlight: _saveAyahSelection,
@@ -3042,6 +3077,39 @@ final class _FullScreenMushafLayout extends StatelessWidget {
         );
         AyahKey? ayahAtPosition(Offset position) =>
             page.geometry.ayahAt(qpcTransform.toCanonical(position));
+        // A finger often rests between two lines: a long press takes the ayah
+        // of the nearest word there instead of doing nothing.
+        AyahKey? ayahNearPosition(Offset position) {
+          final exact = ayahAtPosition(position);
+          if (exact != null) return exact;
+          final point = qpcTransform.toCanonical(position);
+          AyahKey? nearest;
+          var shortest = _longPressSlack;
+          void consider(Rect rect, AyahKey key) {
+            final dx = math.max(
+              0.0,
+              math.max(rect.left - point.dx, point.dx - rect.right),
+            );
+            final dy = math.max(
+              0.0,
+              math.max(rect.top - point.dy, point.dy - rect.bottom),
+            );
+            final distance = math.sqrt(dx * dx + dy * dy);
+            if (distance < shortest) {
+              shortest = distance;
+              nearest = key;
+            }
+          }
+
+          for (final word in page.geometry.wordRegions) {
+            consider(word.bounds.rect, word.key.ayahKey);
+          }
+          for (final marker in page.geometry.ayahMarkerRegions) {
+            consider(marker.bounds.rect, marker.key);
+          }
+          return nearest;
+        }
+
         WordKey? wordAtPosition(Offset position) {
           final point = qpcTransform.toCanonical(position);
           for (final word in page.geometry.wordRegions) {
@@ -3073,7 +3141,7 @@ final class _FullScreenMushafLayout extends StatelessWidget {
                 if (word != null) onLongPressWord(word);
                 return;
               }
-              final ayah = ayahAtPosition(details.localPosition);
+              final ayah = ayahNearPosition(details.localPosition);
               if (ayah != null) onLongPressAyah(ayah);
             },
             child: Stack(
@@ -3101,9 +3169,9 @@ final class _FullScreenMushafLayout extends StatelessWidget {
                       image: page.image,
                       geometry: page.geometry,
                       transform: qpcTransform,
-                      shaderProgram: dark || tajweedRule != null
-                          ? shaderProgram
-                          : null,
+                      shaderProgram: requestedDark && !dark
+                          ? null
+                          : shaderProgram,
                       lightPaper: !dark,
                       tajweedRule: tajweedRule,
                     ),
@@ -3661,6 +3729,9 @@ List<QuranRibbonReference> quranSecondaryRibbonReferences(
     : List<QuranRibbonReference>.unmodifiable(
         references.where((reference) => reference.id != activeReferenceId),
       );
+
+/// How far from a word, in page pixels, a long press still finds its ayah.
+const _longPressSlack = 48.0;
 
 @visibleForTesting
 const quranRibbonIdleOpacity = .30;
@@ -4665,7 +4736,7 @@ final class _QpcPageViewport extends StatelessWidget {
     final program = shaderProgram;
     if (program == null) {
       return CustomPaint(
-        painter: _QpcLightPagePainter(
+        painter: _QpcPagePainter(
           image: image,
           imageRect: geometry.imageRect,
           transform: transform,
@@ -4683,8 +4754,8 @@ final class _QpcPageViewport extends StatelessWidget {
   }
 }
 
-final class _QpcLightPagePainter extends CustomPainter {
-  const _QpcLightPagePainter({
+final class _QpcPagePainter extends CustomPainter {
+  const _QpcPagePainter({
     required this.image,
     required this.imageRect,
     required this.transform,
@@ -4713,7 +4784,7 @@ final class _QpcLightPagePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_QpcLightPagePainter old) =>
+  bool shouldRepaint(_QpcPagePainter old) =>
       !identical(old.image, image) ||
       old.imageRect != imageRect ||
       old.transform != transform;
@@ -4741,116 +4812,150 @@ final class _ShadedQpcPageImage extends StatefulWidget {
 }
 
 class _ShadedQpcPageImageState extends State<_ShadedQpcPageImage> {
-  late ui.FragmentShader _shader = widget.program.fragmentShader();
+  ui.Image? _inked;
+  Rect _inkedRect = Rect.zero;
 
   @override
-  void didUpdateWidget(_ShadedQpcPageImage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.program, widget.program)) {
-      _shader.dispose();
-      _shader = widget.program.fragmentShader();
+  void didUpdateWidget(_ShadedQpcPageImage old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.image, widget.image) ||
+        !identical(old.program, widget.program) ||
+        !identical(old.geometry, widget.geometry) ||
+        old.transform.sourceRect != widget.transform.sourceRect ||
+        old.lightPaper != widget.lightPaper ||
+        old.tajweedRule != widget.tajweedRule) {
+      _dropInked();
     }
   }
 
   @override
   void dispose() {
-    _shader.dispose();
+    _dropInked();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _QpcShadedPagePainter(
-      image: widget.image,
-      imageRect: widget.geometry.imageRect,
-      headings: [
-        for (final region in widget.geometry.surahHeadings) region.bounds.rect,
-      ],
-      shader: _shader,
-      transform: widget.transform,
-      lightPaper: widget.lightPaper,
-      tajweedRule: widget.tajweedRule,
-    ),
-  );
-}
+  void _dropInked() {
+    _inked?.dispose();
+    _inked = null;
+  }
 
-/// Draws the page through the palette shader. Surah headings carry their own
-/// painted plate, so they are drawn as printed, only a little dimmer at night.
-final class _QpcShadedPagePainter extends CustomPainter {
-  const _QpcShadedPagePainter({
-    required this.image,
-    required this.imageRect,
-    required this.headings,
-    required this.shader,
-    required this.transform,
-    required this.lightPaper,
-    required this.tajweedRule,
-  });
+  /// Inks the visible part of the page once, pixel for pixel. The palette can
+  /// only tell colours apart on untouched pixels, and scaling the result
+  /// afterwards keeps the letters smooth.
+  ui.Image? _ink() {
+    final imageRect = widget.geometry.imageRect;
+    final visible = imageRect.intersect(widget.transform.sourceRect);
+    if (visible.isEmpty) return null;
+    final local = visible.shift(-imageRect.topLeft);
+    final crop = Rect.fromLTRB(
+      local.left.floorToDouble(),
+      local.top.floorToDouble(),
+      math.min(local.right.ceilToDouble(), imageRect.width.ceilToDouble()),
+      math.min(local.bottom.ceilToDouble(), imageRect.height.ceilToDouble()),
+    );
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..translate(-crop.left, -crop.top);
+    final shaders = <ui.FragmentShader>[];
+    try {
+      _paintInk(canvas, crop, shaders);
+      final picture = recorder.endRecording();
+      try {
+        _inkedRect = crop.shift(imageRect.topLeft);
+        return picture.toImageSync(crop.width.toInt(), crop.height.toInt());
+      } finally {
+        picture.dispose();
+      }
+    } finally {
+      for (final shader in shaders) {
+        shader.dispose();
+      }
+    }
+  }
 
-  final ui.Image image;
-  final Rect imageRect;
-  final List<Rect> headings;
-  final ui.FragmentShader shader;
-  final QpcPageTransform transform;
-  final bool lightPaper;
-  final int? tajweedRule;
+  void _paintInk(Canvas canvas, Rect crop, List<ui.FragmentShader> shaders) {
+    final image = widget.image;
+    final origin = widget.geometry.imageRect.topLeft;
+    void ink(Rect rect, {Offset center = Offset.zero, Size plate = Size.zero}) {
+      // One shader for each piece: not every backend copies the uniforms.
+      final shader = widget.program.fragmentShader()
+        ..setFloat(0, image.width.toDouble())
+        ..setFloat(1, image.height.toDouble())
+        ..setFloat(2, (widget.tajweedRule ?? -1).toDouble())
+        ..setFloat(3, widget.lightPaper ? 1 : 0)
+        ..setFloat(4, center.dx)
+        ..setFloat(5, center.dy)
+        ..setFloat(6, plate.width)
+        ..setFloat(7, plate.height)
+        ..setImageSampler(0, image);
+      shaders.add(shader);
+      canvas.drawRect(rect, Paint()..shader = shader);
+    }
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    shader
-      ..setFloat(0, image.width.toDouble())
-      ..setFloat(1, image.height.toDouble())
-      ..setFloat(2, (tajweedRule ?? -1).toDouble())
-      ..setFloat(3, lightPaper ? 1 : 0)
-      ..setImageSampler(0, image);
-    final page = Offset.zero & Size(imageRect.width, imageRect.height);
-    canvas
-      ..save()
-      ..clipRect(transform.destinationRect)
-      ..translate(
-        transform.destinationRect.left -
-            transform.sourceRect.left * transform.scaleX,
-        transform.destinationRect.top -
-            transform.sourceRect.top * transform.scaleY,
-      )
-      ..scale(transform.scaleX, transform.scaleY)
-      ..translate(imageRect.left, imageRect.top);
-    final plates = [
-      for (final heading in headings)
-        heading.shift(-imageRect.topLeft).inflate(2).intersect(page),
+    // Surah headings carry their own painted plate, so they are drawn as
+    // printed, only a little dimmer at night.
+    final headings = [
+      for (final region in widget.geometry.surahHeadings)
+        if (region.bounds.rect.shift(-origin).inflate(2).intersect(crop)
+            case final plate when !plate.isEmpty)
+          plate,
     ];
-    if (plates.isNotEmpty) {
-      canvas.save();
-      for (final plate in plates) {
-        canvas.clipRect(plate, clipOp: ui.ClipOp.difference);
-      }
+    // Each ayah marker is inked on its own: its number and its ornament share
+    // one colour in the page image.
+    final markers = [
+      for (final region in widget.geometry.ayahMarkerRegions)
+        if (_markerRect(region).shift(-origin) case final marker
+            when marker.overlaps(crop))
+          (region.bounds.rect.shift(-origin), marker.intersect(crop)),
+    ];
+    canvas.save();
+    for (final rect in headings.followedBy(markers.map((item) => item.$2))) {
+      canvas.clipRect(rect, clipOp: ui.ClipOp.difference, doAntiAlias: false);
     }
-    canvas.drawRect(page, Paint()..shader = shader);
-    if (plates.isNotEmpty) {
-      canvas.restore();
-      final printed = Paint()..filterQuality = FilterQuality.high;
-      if (!lightPaper) {
-        printed.colorFilter = const ColorFilter.mode(
-          Color(0xFFD9D5C8),
-          BlendMode.modulate,
-        );
-      }
-      for (final plate in plates) {
-        canvas.drawImageRect(image, plate, plate, printed);
-      }
-    }
+    ink(crop);
     canvas.restore();
+    for (final (bounds, rect) in markers) {
+      ink(
+        rect,
+        center: bounds.center + Offset(bounds.width * .058, 6.9),
+        plate: Size(math.min(22, bounds.width * .385), 18.5),
+      );
+    }
+    final printed = Paint()..filterQuality = FilterQuality.none;
+    if (!widget.lightPaper) {
+      printed.colorFilter = const ColorFilter.mode(
+        Color(0xFFD9D5C8),
+        BlendMode.modulate,
+      );
+    }
+    for (final plate in headings) {
+      canvas.drawImageRect(image, plate, plate, printed);
+    }
+  }
+
+  /// The marker reaches a little below its region. Whole pixels, so the pieces
+  /// of the page meet without a seam.
+  static Rect _markerRect(QpcAyahMarkerRegion region) {
+    final bounds = region.bounds.rect;
+    return Rect.fromLTRB(
+      (bounds.left - 2).floorToDouble(),
+      (bounds.top - 2).floorToDouble(),
+      (bounds.right + 3).ceilToDouble(),
+      (bounds.bottom + 11).ceilToDouble(),
+    );
   }
 
   @override
-  bool shouldRepaint(_QpcShadedPagePainter oldDelegate) =>
-      !identical(oldDelegate.image, image) ||
-      oldDelegate.imageRect != imageRect ||
-      !listEquals(oldDelegate.headings, headings) ||
-      !identical(oldDelegate.shader, shader) ||
-      oldDelegate.transform != transform ||
-      oldDelegate.lightPaper != lightPaper ||
-      oldDelegate.tajweedRule != tajweedRule;
+  Widget build(BuildContext context) {
+    final inked = _inked ??= _ink();
+    if (inked == null) return const SizedBox.expand();
+    return CustomPaint(
+      painter: _QpcPagePainter(
+        image: inked,
+        imageRect: _inkedRect,
+        transform: widget.transform,
+      ),
+    );
+  }
 }
 
 /// The paper of one page, with the soft shade of the binding on its inner edge.
@@ -5234,21 +5339,6 @@ Set<WordKey> resolveMeaningWords(
   return Set.unmodifiable(words);
 }
 
-/// The ayah as the page counts its words. The quarter mark that opens 199 ayahs
-/// is part of the text but not one of the words of the page, and counting it
-/// would move every meaning of the ayah to the word after its own.
-@visibleForTesting
-QuranAyah meaningLookupAyah(QuranAyah ayah) {
-  final text = ayah.textUthmani.trimLeft();
-  if (!text.startsWith('\u06DE')) return ayah;
-  return QuranAyah(
-    key: ayah.key,
-    globalIndex: ayah.globalIndex,
-    textUthmani: text.substring(1).trimLeft(),
-    textSearch: ayah.textSearch,
-  );
-}
-
 /// The meanings of a page in reading order, each with its words.
 @visibleForTesting
 List<(QuranWordMeaningMatch, List<WordKey>)> orderedPageMeanings(
@@ -5440,7 +5530,7 @@ final class _MeaningWords extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = QuranReadingStyle.of(context).dark;
-    final program = dark ? darkShaderProgram : null;
+    final program = darkShaderProgram;
     final lines = meaningWashRects(
       geometry.wordRegions,
       words,
