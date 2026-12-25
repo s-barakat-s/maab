@@ -30,7 +30,9 @@ void main() {
     );
     await tester.pump();
     tester.widget<HomeScreen>(find.byType(HomeScreen)).onOpenMore!();
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
     expect(find.byType(AllMaabScreen), findsOneWidget);
     expect(find.text('كل مآب'), findsOneWidget);
     expect(
@@ -42,7 +44,9 @@ void main() {
     );
 
     await tester.tap(find.bySemanticsLabel('رجوع'));
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
     expect(find.text('كل مآب'), findsNothing);
   });
 }
