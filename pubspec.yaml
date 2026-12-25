@@ -134,6 +134,7 @@ flutter:
     - shaders/horizon.frag
     - shaders/horizon.frag
     - assets/shaders/qpc_tajweed_dark.frag
+    - shaders/appearance_sky.frag
 
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg
