@@ -274,9 +274,42 @@ class _AllMaabScreenState extends State<AllMaabScreen>
                   onClose: _closeSearch,
                 ),
                 const SizedBox(height: 14),
-                if (_searching) _results() else _everything(),
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  switchInCurve: Curves.easeOut,
+                  // The old cards are gone before the new ones are clear.
+                  switchOutCurve: const Interval(.5, 1, curve: Curves.easeIn),
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: Alignment.topCenter,
+                    children: [...previous, ?current],
+                  ),
+                  child: KeyedSubtree(
+                    key: ValueKey(_searching),
+                    child: _searching ? _results() : _everything(),
+                  ),
+                ),
               ],
             ),
+            // And melt away behind the navigation bar.
+            if (widget.bottomInset > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: widget.bottomInset + 24,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [page.last.withValues(alpha: 0), page.last],
+                        stops: const [0, .75],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             // Cards melt away under the clock instead of being cut.
             Positioned(
               top: 0,
