@@ -72,6 +72,7 @@ class AdhanTheme {
     required this.switchOn,
     required this.knobOff,
     required this.dots,
+    this.stop,
   });
 
   factory AdhanTheme.of({required bool dark}) => dark ? _dark : _light;
@@ -87,6 +88,9 @@ class AdhanTheme {
   final Color card, cardLine;
   final List<BoxShadow> cardShadow;
   final Color onButton, switchOn, knobOff;
+
+  /// The button that ends the adhan: warm at night, whatever the prayer.
+  final ((Color, Color), Color)? stop;
 
   /// The mark under the current prayer, and the switch of each one.
   final List<Color> dots;
@@ -191,12 +195,13 @@ class AdhanTheme {
     switchOn: Color(0xFF2E9C76),
     knobOff: Color(0xFF6E7F78),
     dots: [
-      Color(0xFF8E9BF0),
-      Color(0xFF3FA9B4),
-      Color(0xFFD9922E),
-      Color(0xFFD9663F),
-      Color(0xFF5B82D6),
+      Color(0xFFA9A6F5),
+      Color(0xFF6FD3DE),
+      Color(0xFFFFC665),
+      Color(0xFFFF9A78),
+      Color(0xFF8FB2FA),
     ],
+    stop: ((Color(0xFFFFF6EA), Color(0xFFF6DCC6)), Color(0xFF3A1220)),
   );
 
   static const _paper = Color(0xFFFBFAF6);

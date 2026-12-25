@@ -137,14 +137,16 @@ class AdhanMonthPage extends StatelessWidget {
                 child: Container(
                   height: 44,
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: theme.fill,
                     borderRadius: BorderRadius.circular(22),
                   ),
-                  child: Text(
-                    'ارجع لليوم',
-                    style: theme.sans(14.5, weight: FontWeight.w700),
+                  child: Center(
+                    widthFactor: 1,
+                    child: Text(
+                      'ارجع لليوم',
+                      style: theme.sans(14.5, weight: FontWeight.w700),
+                    ),
                   ),
                 ),
               ),

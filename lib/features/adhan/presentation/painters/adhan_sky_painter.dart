@@ -8,6 +8,8 @@ abstract final class AdhanSkyShader {
   static ui.FragmentProgram? _program;
   static Future<void>? _loading;
 
+  static bool get ready => _program != null;
+
   /// Safe to call often. If the shader cannot be loaded, a plain gradient is
   /// drawn instead and the pages still work.
   static Future<void> load() => _loading ??=

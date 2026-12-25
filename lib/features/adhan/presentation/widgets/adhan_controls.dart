@@ -163,6 +163,7 @@ class AdhanSwitch extends StatelessWidget {
       child: SizedBox(
         height: 48,
         child: Center(
+          widthFactor: 1,
           child: AnimatedContainer(
             duration: _quick,
             curve: Curves.easeInOutCubic,

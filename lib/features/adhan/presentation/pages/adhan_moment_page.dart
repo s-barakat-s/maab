@@ -35,6 +35,7 @@ class AdhanMomentPage extends StatelessWidget {
     final t = motion.momentWords, staying = 1 - motion.momentLeave;
     final sky = theme.prayers[prayer.index];
     final alert = alerts.of(prayer.index);
+    final (button, onButton) = theme.stop ?? (sky.button, theme.onButton);
     double arrive(double from, double to) =>
         AdhanCurve.settle(AdhanCurve.part(t, from, to));
     Widget piece(
@@ -104,16 +105,12 @@ class AdhanMomentPage extends StatelessWidget {
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  colors: [sky.button.$1, sky.button.$2],
+                  colors: [button.$1, button.$2],
                 ),
               ),
               child: Text(
                 'إيقاف الأذان',
-                style: theme.sans(
-                  16,
-                  color: theme.onButton,
-                  weight: FontWeight.w700,
-                ),
+                style: theme.sans(16, color: onButton, weight: FontWeight.w700),
               ),
             ),
           ),

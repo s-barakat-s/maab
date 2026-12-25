@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:tasbeh/features/adhan/domain/adhan_alerts.dart';
@@ -144,6 +146,8 @@ class AdhanVoicePage extends StatelessWidget {
   Widget _name(BuildContext context, int index, double position, double open) {
     final AdhanScene(:theme, :layout) = scene;
     final away = index - position;
+    // Short screens leave less room above the line under the name.
+    final nameHeight = math.min(60.0, layout.span(62));
     var offset = Offset(-away * 120, 0), scale = 1.0;
     if (open < 1) {
       // From the end of its row to the middle of the page.
@@ -154,7 +158,9 @@ class AdhanVoicePage extends StatelessWidget {
       );
       final from = Offset(
         layout.margin(28) + 24 + width / 2 - layout.width / 2,
-        AdhanPrayerPage.voiceRowMiddle(scene) - layout.page(312) - 30,
+        AdhanPrayerPage.voiceRowMiddle(scene) -
+            layout.page(312) -
+            nameHeight / 2,
       );
       offset += from * (1 - open);
       final full = adhanTextWidth(
@@ -168,7 +174,7 @@ class AdhanVoicePage extends StatelessWidget {
       left: 24,
       right: 24,
       top: layout.page(312),
-      height: 60,
+      height: nameHeight,
       child: IgnorePointer(
         child: AdhanPiece(
           opacity:
@@ -219,7 +225,8 @@ class AdhanVoicePage extends StatelessWidget {
       textDirection: TextDirection.ltr,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        step(AdhanIcon.previous, 'الصوت السابق', voice - 1),
+        // The next voice comes from the left, like the next prayer.
+        step(AdhanIcon.next, 'الصوت التالي', voice + 1),
         const SizedBox(width: 13),
         AdhanTap(
           label: motion.isPlaying ? 'إيقاف' : 'استماع',
@@ -246,14 +253,15 @@ class AdhanVoicePage extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 13),
-        step(AdhanIcon.next, 'الصوت التالي', voice + 1),
+        step(AdhanIcon.previous, 'الصوت السابق', voice - 1),
       ],
     );
   }
 
   Widget _prayers(int voice) {
-    final AdhanScene(:theme, :alerts) = scene;
+    final AdhanScene(:theme, :layout, :alerts) = scene;
     final button = theme.emerald.button;
+    final circle = math.min(52.0, (layout.width - 56) / 5 - 8);
     return Container(
       height: 128,
       padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -289,8 +297,8 @@ class AdhanVoicePage extends StatelessWidget {
                       children: [
                         AnimatedContainer(
                           duration: const Duration(milliseconds: 280),
-                          width: 52,
-                          height: 52,
+                          width: circle,
+                          height: circle,
                           alignment: Alignment.center,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,

@@ -9,7 +9,7 @@ import 'package:tasbeh/features/adhkar/presentation/screens/adhkar_categories_sc
 import 'package:tasbeh/features/tasbeeh/presentation/screens/floating_tasbeeh_settings_screen.dart';
 import 'package:tasbeh/features/journey/presentation/screens/journey_screen.dart';
 import 'package:tasbeh/features/calendar/presentation/screens/hijri_calendar_screen.dart';
-import 'package:tasbeh/app/navigation/app_placeholder_screen.dart';
+import 'package:tasbeh/features/adhan/presentation/adhan_screen.dart';
 import 'package:tasbeh/core/assets/rafiqi_icons.dart';
 import 'package:tasbeh/features/radio/presentation/radio_feature_scope.dart';
 import 'package:tasbeh/features/radio/presentation/radio_routes.dart';
@@ -85,8 +85,16 @@ class _MainShellScreenState extends State<MainShellScreen>
   final _visitedTabs = <int>{0};
   int _homeRefreshGeneration = 0;
   bool _adhkarNavBarVisible = true;
+  bool _adhanNavBarVisible = true;
   final _quickAccess = QuickAccessPreferencesRepository();
   int? _shortcutReturnTab;
+
+  /// An inner page of this tab is open, over the whole screen.
+  bool get _navBarHidden => switch (_tabIndex) {
+    1 => !_adhkarNavBarVisible,
+    3 => !_adhanNavBarVisible,
+    _ => false,
+  };
 
   void _openShortcutTab(int index) {
     final origin = _tabIndex;
@@ -486,10 +494,14 @@ class _MainShellScreenState extends State<MainShellScreen>
       !kReleaseMode || isPrivateQuranQaBuild
           ? const DevResearchQuranEntry()
           : const QuranIndexScreen(),
-      const AppPlaceholderScreen(
-        icon: RafiqiIcons.adhan,
-        title: 'مواقيت الصلاة',
-        message: 'قريبًا: مواقيت الصلاة والتنبيه بموعد الأذان',
+      AdhanScreen(
+        active: _tabIndex == 3,
+        onNavBar: (visible) {
+          if (mounted && _adhanNavBarVisible != visible) {
+            setState(() => _adhanNavBarVisible = visible);
+          }
+        },
+        navBarHeight: 96 + ApplicationPlayerOverlay.bottomInsetOf(context),
       ),
       MoreScreen(
         features: featureItems,
@@ -502,7 +514,7 @@ class _MainShellScreenState extends State<MainShellScreen>
     return PopScope(
       canPop: _tabIndex == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (_tabIndex == 1 && !_adhkarNavBarVisible) return;
+        if (_navBarHidden) return;
         if (!didPop && _tabIndex != 0) _selectTab(_shortcutReturnTab ?? 0);
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -539,7 +551,7 @@ class _MainShellScreenState extends State<MainShellScreen>
                       ),
                     ),
                     SizedBox(
-                      height: _tabIndex == 1
+                      height: _tabIndex == 1 || _tabIndex == 3
                           ? 0
                           : 96 +
                                 MediaQuery.paddingOf(context).bottom +
@@ -555,13 +567,11 @@ class _MainShellScreenState extends State<MainShellScreen>
                 child: SafeArea(
                   top: false,
                   child: IgnorePointer(
-                    ignoring: _tabIndex == 1 && !_adhkarNavBarVisible,
+                    ignoring: _navBarHidden,
                     child: AnimatedSlide(
                       duration: const Duration(milliseconds: 350),
                       curve: Curves.easeInOutCubic,
-                      offset: _tabIndex == 1 && !_adhkarNavBarVisible
-                          ? const Offset(0, 2)
-                          : Offset.zero,
+                      offset: _navBarHidden ? const Offset(0, 2) : Offset.zero,
                       child: AppBottomNavBar(
                         currentIndex: _tabIndex,
                         onChanged: _selectTab,

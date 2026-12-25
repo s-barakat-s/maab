@@ -28,12 +28,22 @@ class AdhanNumberPage extends StatelessWidget {
       final leaving =
           (1 - AdhanCurve.unit(motion.list * 2.2)) *
           (1 - AdhanCurve.unit(motion.month * 2.2));
-      if (leaving <= 0 || motion.moment >= 1) return const SizedBox.shrink();
-      return _page(leaving, 1 - AdhanCurve.unit(motion.moment * 2.4));
+      final gone = leaving <= 0 || motion.moment >= 1;
+      return Stack(
+        children: [
+          // Always here: the finger that opens the month is still down when
+          // the page itself is gone.
+          Positioned.fill(
+            child: IgnorePointer(ignoring: gone, child: _gestures()),
+          ),
+          if (!gone)
+            ..._page(leaving, 1 - AdhanCurve.unit(motion.moment * 2.4)),
+        ],
+      );
     },
   );
 
-  Widget _page(double leaving, double calm) {
+  List<Widget> _page(double leaving, double calm) {
     final AdhanScene(:theme, :layout, :motion, :moment) = scene;
     final t = motion.opening;
     final ink = theme.sky(motion.sky).ink;
@@ -70,96 +80,98 @@ class AdhanNumberPage extends StatelessWidget {
           ),
         );
 
-    return Stack(
-      children: [
-        Positioned.fill(child: _gestures()),
-        Positioned(
-          left: layout.margin(22),
-          right: layout.margin(22),
-          top: layout.number(56),
-          height: 46,
-          child: AdhanPiece(
-            opacity: head * leaving * calm,
-            offset: Offset(0, -10 * (1 - head)),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text('الأذان', style: theme.serif(24, color: ink)),
-                ),
-                if (onOpenQibla case final open?) ...[
-                  AdhanRoundButton(
-                    icon: AdhanIcon.compass,
-                    label: 'القبلة',
-                    color: ink,
-                    fill: theme.skyFill,
-                    onTap: open,
-                  ),
-                  const SizedBox(width: 10),
-                ],
+    return [
+      Positioned(
+        left: layout.margin(22),
+        right: layout.margin(22),
+        top: layout.number(56),
+        height: 46,
+        child: AdhanPiece(
+          opacity: head * leaving * calm,
+          offset: Offset(0, -10 * (1 - head)),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text('الأذان', style: theme.serif(24, color: ink)),
+              ),
+              if (onOpenQibla case final open?) ...[
                 AdhanRoundButton(
-                  icon: AdhanIcon.settings,
-                  label: 'التنبيهات',
+                  icon: AdhanIcon.compass,
+                  label: 'القبلة',
                   color: ink,
                   fill: theme.skyFill,
-                  onTap: motion.openList,
+                  onTap: open,
                 ),
+                const SizedBox(width: 10),
               ],
-            ),
-          ),
-        ),
-        line(
-          214,
-          AdhanLine(
-            looking ? moment.labelAt(index) : moment.label,
-            animate: !looking,
-            style: theme.sans(19, color: ink),
-          ),
-          .9 * arrive(.9, 1.7) * leaving * calm * words,
-          24 * (1 - arrive(.9, 1.7)),
-        ),
-        line(
-          236,
-          IgnorePointer(child: _number(minutes, looking, ink)),
-          arrive(1.05, 2) *
-              leaving *
-              (1 - AdhanCurve.unit(motion.moment * (_rising ? 3.4 : 1.8))),
-          70 * (1 - arrive(1.05, 2)) - 40 * motion.moment,
-        ),
-        line(
-          410,
-          AdhanLine(
-            looking ? moment.detailAt(index) : moment.detail,
-            animate: !looking,
-            style: theme.number(15.5, color: ink, height: 1.4),
-          ),
-          .85 * arrive(1.35, 2.1) * leaving * calm * words,
-          16 * (1 - arrive(1.35, 2.1)),
-        ),
-        for (final prayer in AdhanPrayer.values)
-          _prayer(
-            prayer,
-            arrive(1.3 + prayer.index * .08, 2.1 + prayer.index * .08),
-            leaving * calm,
-          ),
-        Positioned(
-          left: layout.rowX(motion.active % 5) - 2.5,
-          top: layout.number(642) + 53,
-          child: AdhanPiece(
-            opacity: arrive(1.35, 2.1) * leaving * calm * _dot,
-            child: Container(
-              width: 5,
-              height: 5,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: theme.dark
-                    ? const Color(0xFFE9C98C)
-                    : theme.dots[motion.active.round() % 5],
+              AdhanRoundButton(
+                icon: AdhanIcon.settings,
+                label: 'التنبيهات',
+                color: ink,
+                fill: theme.skyFill,
+                onTap: motion.openList,
               ),
+            ],
+          ),
+        ),
+      ),
+      line(
+        214,
+        AdhanLine(
+          looking ? moment.labelAt(index) : moment.label,
+          animate: !looking,
+          style: theme.sans(19, color: ink),
+        ),
+        .9 * arrive(.9, 1.7) * leaving * calm * words,
+        24 * (1 - arrive(.9, 1.7)),
+      ),
+      line(
+        236,
+        // Already as large as the screen allows.
+        IgnorePointer(
+          child: MediaQuery.withNoTextScaling(
+            child: _number(minutes, looking, ink),
+          ),
+        ),
+        arrive(1.05, 2) *
+            leaving *
+            (1 - AdhanCurve.unit(motion.moment * (_rising ? 3.4 : 1.8))),
+        70 * (1 - arrive(1.05, 2)) - 40 * motion.moment,
+      ),
+      line(
+        410,
+        AdhanLine(
+          looking ? moment.detailAt(index) : moment.detail,
+          animate: !looking,
+          style: theme.number(15.5, color: ink, height: 1.4),
+        ),
+        .85 * arrive(1.35, 2.1) * leaving * calm * words,
+        16 * (1 - arrive(1.35, 2.1)),
+      ),
+      for (final prayer in AdhanPrayer.values)
+        _prayer(
+          prayer,
+          arrive(1.3 + prayer.index * .08, 2.1 + prayer.index * .08),
+          leaving * calm,
+        ),
+      Positioned(
+        left: layout.rowX(motion.active % 5) - 2.5,
+        top: layout.number(642) + 53,
+        child: AdhanPiece(
+          opacity: arrive(1.35, 2.1) * leaving * calm * _dot,
+          child: Container(
+            width: 5,
+            height: 5,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: theme.dark
+                  ? const Color(0xFFE9C98C)
+                  : theme.dots[motion.active.round() % 5],
             ),
           ),
         ),
-      ],
-    );
+      ),
+    ];
   }
 
   bool get _rising => scene.motion.momentLeave == 0;

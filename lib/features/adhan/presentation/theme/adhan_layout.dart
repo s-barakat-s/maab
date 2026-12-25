@@ -25,6 +25,10 @@ class AdhanLayout {
   /// Shorter screens (landscape) scroll instead of squeezing.
   static const minHeight = 600.0;
 
+  /// How much larger the reader's text may be: a row of the alerts list has to
+  /// hold its two lines on this screen.
+  double get textLimit => ((listRow - 28) / 43).clamp(1.0, 1.25);
+
   final Size size;
   final EdgeInsets safe;
 

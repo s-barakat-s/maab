@@ -84,11 +84,16 @@ class _AdhanScreenState extends State<AdhanScreen>
       onHide: () => _setVisible(false),
       onShow: () => _setVisible(true),
     );
-    AdhanSkyShader.load().whenComplete(() {
-      if (!mounted) return;
-      setState(() {});
+    if (AdhanSkyShader.ready) {
       if (widget.active) _motion.arrive();
-    });
+    } else {
+      // The horizon rises only once there is a sky to rise in.
+      AdhanSkyShader.load().whenComplete(() {
+        if (!mounted) return;
+        setState(() {});
+        if (widget.active) _motion.arrive();
+      });
+    }
     _waitForMinute();
   }
 
@@ -405,25 +410,22 @@ class _AdhanScreenState extends State<AdhanScreen>
       },
       child: ColoredBox(
         color: theme.ground,
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.25,
-          child: LayoutBuilder(
-            builder: (context, box) {
-              if (box.maxHeight >= AdhanLayout.minHeight) {
-                return _pages(context, box.biggest, theme);
-              }
-              return SingleChildScrollView(
-                child: SizedBox(
-                  height: AdhanLayout.minHeight,
-                  child: _pages(
-                    context,
-                    Size(box.maxWidth, AdhanLayout.minHeight),
-                    theme,
-                  ),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            if (box.maxHeight >= AdhanLayout.minHeight) {
+              return _pages(context, box.biggest, theme);
+            }
+            return SingleChildScrollView(
+              child: SizedBox(
+                height: AdhanLayout.minHeight,
+                child: _pages(
+                  context,
+                  Size(box.maxWidth, AdhanLayout.minHeight),
+                  theme,
                 ),
-              );
-            },
-          ),
+              ),
+            );
+          },
         ),
       ),
     );
@@ -453,27 +455,30 @@ class _AdhanScreenState extends State<AdhanScreen>
       times: _times,
       moment: moment,
     );
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        _sky(layout, theme, () => _wideSkies(layout, theme)),
-        AdhanNumberPage(scene: scene, onOpenQibla: widget.onOpenQibla),
-        _calm(layout, theme),
-        AdhanListPage(scene: scene),
-        IgnorePointer(
-          child: _sky(layout, theme, () => _prayerSkies(layout, theme)),
-        ),
-        AdhanPrayerPage(scene: scene),
-        AdhanVoicePage(scene: scene, apex: () => _prayerApex(layout)),
-        AdhanMonthPage(scene: scene, days: _days),
-        if (_calling case final prayer?)
-          AdhanMomentPage(
-            scene: scene,
-            prayer: prayer,
-            time: _callingSince!,
-            onStop: _stop,
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: layout.textLimit,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          _sky(layout, theme, () => _wideSkies(layout, theme)),
+          AdhanNumberPage(scene: scene, onOpenQibla: widget.onOpenQibla),
+          _calm(layout, theme),
+          AdhanListPage(scene: scene),
+          IgnorePointer(
+            child: _sky(layout, theme, () => _prayerSkies(layout, theme)),
           ),
-      ],
+          AdhanPrayerPage(scene: scene),
+          AdhanVoicePage(scene: scene, apex: () => _prayerApex(layout)),
+          AdhanMonthPage(scene: scene, days: _days),
+          if (_calling case final prayer?)
+            AdhanMomentPage(
+              scene: scene,
+              prayer: prayer,
+              time: _callingSince!,
+              onStop: _stop,
+            ),
+        ],
+      ),
     );
   }
 }

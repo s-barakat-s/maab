@@ -121,13 +121,22 @@ class AdhanMotion extends ChangeNotifier {
   /// The month follows the finger; [delta] is a share of its whole way.
   void dragMonth(double delta) {
     stopLooking();
+    _dragged ??= _month.value > .5;
     _month.value += delta;
   }
 
+  /// A third of the way is enough to turn the page, in both directions.
   void releaseMonth(double velocity) {
-    final open = velocity.abs() > 250 ? velocity > 0 : _month.value > .4;
+    final wasOpen = _dragged ?? _month.value > .5;
+    _dragged = null;
+    final open = velocity.abs() > 250
+        ? velocity > 0
+        : _month.value > (wasOpen ? .7 : .3);
     open ? _month.forward() : _month.reverse();
   }
+
+  /// Whether the month was open when the finger took it.
+  bool? _dragged;
 
   /// Closes the page on top. False when only the number page is left.
   bool back() {
@@ -218,7 +227,9 @@ class AdhanMotion extends ChangeNotifier {
     _hold?.cancel();
     if (!isLooking) _look.value = _current.toDouble();
     _look.stop();
-    _looking.forward();
+    // Asked on every move of the finger: starting it again each time would
+    // hold it at its beginning.
+    if (!_looking.isForwardOrCompleted) _looking.forward();
     _finger = AdhanCurve.magnet(position.clamp(0, 4).toDouble());
     if (!_follower.isActive) {
       _followed = Duration.zero;
