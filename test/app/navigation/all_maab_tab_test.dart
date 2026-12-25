@@ -4,9 +4,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:tasbeh/app/navigation/main_shell_screen.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/all_maab/presentation/all_maab_screen.dart';
+import 'package:tasbeh/features/home/presentation/home_screen.dart';
 
 void main() {
-  testWidgets('the last tab opens All Maab and its back button goes home', (
+  testWidgets('All Maab opens from Home and its back button goes home', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
@@ -28,11 +29,17 @@ void main() {
       ),
     );
     await tester.pump();
-    await tester.tap(find.text('المزيد'));
+    tester.widget<HomeScreen>(find.byType(HomeScreen)).onOpenMore!();
     await tester.pump(const Duration(seconds: 1));
     expect(find.byType(AllMaabScreen), findsOneWidget);
     expect(find.text('كل مآب'), findsOneWidget);
-    expect(find.text('الإذاعة'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AllMaabScreen),
+        matching: find.text('الإذاعة'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.bySemanticsLabel('رجوع'));
     await tester.pump(const Duration(seconds: 1));
