@@ -12,6 +12,8 @@ import 'package:tasbeh/features/quran/domain/translations/quran_translation_cata
 import 'package:tasbeh/features/quran/presentation/quran_ayah_share_image.dart';
 import 'package:tasbeh/features/quran/presentation/quran_ayah_share_sheet.dart';
 import 'package:tasbeh/features/quran/presentation/uthmanic_ayah_text.dart';
+import 'package:tasbeh/shared/horizon/horizon_page.dart';
+import 'package:tasbeh/shared/horizon/horizon_sky.dart';
 
 const _surahs = {
   93: QuranSurah(number: 93, nameArabic: 'الضحى', ayahCount: 11),
@@ -27,7 +29,7 @@ const _verses = [
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final colors = AppTheme.light().extension<AppColors>()!;
+  const look = QuranShareLook(tone: HorizonTone.emerald, dark: false);
   final range = QuranAyahShareSelection(_verses, _surahs);
   final english = QuranAyahShareTranslation(rowwadEnglishDownloadTranslation, [
     'By the morning brightness',
@@ -43,7 +45,6 @@ void main() {
   test('a missing font can be retried after assets become available', () async {
     const fontAsset = 'assets/fonts/QpcSurahName/surah-name-v4.ttf';
     final font = await rootBundle.load(fontAsset);
-    final header = await rootBundle.load(quranShareSurahHeaderAsset);
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     var fontRequests = 0;
@@ -58,15 +59,15 @@ void main() {
         fontRequests++;
         return fontRequests == 1 ? null : font;
       }
-      return key == quranShareSurahHeaderAsset ? header : null;
+      return null;
     });
     addTearDown(() => messenger.setMockMessageHandler('flutter/assets', null));
     await expectLater(
-      renderQuranAyahShareImage(selection: range, colors: colors),
+      renderQuranAyahShareImage(selection: range, look: look),
       throwsA(isA<FlutterError>()),
     );
     expect(
-      await renderQuranAyahShareImage(selection: range, colors: colors),
+      await renderQuranAyahShareImage(selection: range, look: look),
       isNotNull,
     );
     expect(fontRequests, 2);
@@ -86,50 +87,61 @@ void main() {
     },
   );
 
-  test(
-    'bundles the supplied header and centers the selected surah name in its panel',
-    () async {
-      // Use the production entry point to load the font, as the real sheet does.
-      expect(
-        await renderQuranAyahShareImage(
+  test('the surah stands under the horizon in its calligraphic name', () async {
+    await loadQuranShareFonts();
+    final layout = layoutQuranAyahShareImage(
+      selection: range,
+      look: look,
+      showBrand: false,
+    )!;
+    addTearDown(layout.dispose);
+    expect(layout.blocks, hasLength(2));
+    final (quran, quranTop) = layout.blocks.first;
+    final (name, nameTop) = layout.blocks.last;
+    expect(quran, same(layout.quran));
+    expect(quranTop + quran.height, lessThan(layout.horizon));
+    expect(nameTop, greaterThan(layout.horizon));
+    expect(name.text!.toPlainText(), 'سورة الضحى');
+    expect(
+      name.text!.toPlainText(includeSemanticsLabels: false),
+      '\u200f${String.fromCharCode(0xe000 + 93)}\u200f',
+    );
+    expect(name.text!.style!.fontFamily, quranShareSurahNameFont);
+    expect(name.computeLineMetrics(), hasLength(1));
+  });
+
+  test('a single ayah carries its number under the surah', () {
+    final layout = layoutQuranAyahShareImage(
+      selection: QuranAyahShareSelection([_verses.last], _surahs),
+      look: look,
+    )!;
+    addTearDown(layout.dispose);
+    expect(layout.quran.text!.toPlainText(), _verses.last.textUthmani);
+    expect(
+      layout.blocks.map((block) => block.$1.text!.toPlainText()),
+      containsAllInOrder(['سورة الضحى', 'الآية ٢', 'مآب']),
+    );
+  });
+
+  test('every light is a different picture, by day and by night', () async {
+    final pictures = <String>{};
+    for (final dark in [false, true]) {
+      for (final tone in HorizonTone.values) {
+        final png = await renderQuranAyahShareImage(
           selection: range,
-          colors: colors,
-          showBrand: false,
-        ),
-        isNotNull,
-      );
-      final asset = await rootBundle.load(quranShareSurahHeaderAsset);
-      expect(asset.lengthInBytes, greaterThan(0));
-      final layout = layoutQuranAyahShareImage(
-        selection: range,
-        colors: colors,
-        showBrand: false,
-      )!;
-      addTearDown(layout.dispose);
-      final (:title, :bounds, :ayahCount, :surahOrder) = layout.headers.single;
-      expect(title.text!.toPlainText(), 'سورة الضحى');
-      expect(
-        title.text!.toPlainText(includeSemanticsLabels: false),
-        '\ue000\u200f\u00a0${String.fromCharCode(0xe000 + 93)}',
-      );
-      expect(title.text!.style!.fontFamily, quranShareSurahNameFont);
-      expect(title.computeLineMetrics(), hasLength(1));
-      expect(title.textDirection, TextDirection.rtl);
-      expect(title.width, lessThanOrEqualTo(bounds.width * .4));
-      expect(title.height, lessThan(bounds.height));
-      expect(bounds.width / bounds.height, closeTo(2107 / 352, .001));
-      expect(ayahCount.text!.toPlainText(), 'آياتها\n١١');
-      expect(surahOrder.text!.toPlainText(), 'ترتيبها\n٩٣');
-      expect(layout.blocks, hasLength(1));
-      expect(layout.blocks.first.$2, greaterThan(bounds.bottom));
-    },
-  );
+          look: QuranShareLook(tone: tone, dark: dark),
+        );
+        pictures.add(base64Encode(png!));
+      }
+    }
+    expect(pictures, hasLength(8));
+  });
 
   test(
     'production renderer loads distinct calligraphic glyphs instead of missing-character boxes',
     () async {
       expect(
-        await renderQuranAyahShareImage(selection: range, colors: colors),
+        await renderQuranAyahShareImage(selection: range, look: look),
         isNotNull,
       );
       final fatiha = await _rasterizeSurahGlyph('\ue001');
@@ -148,11 +160,11 @@ void main() {
       final single = QuranAyahShareSelection([_verses.first], _surahs);
       final png = (await renderQuranAyahShareImage(
         selection: single,
-        colors: colors,
+        look: look,
       ))!;
       final header = ByteData.sublistView(png);
       expect(header.getUint32(16), 1080);
-      expect(header.getUint32(20), inInclusiveRange(750, 1349));
+      expect(header.getUint32(20), 1440);
       expect(english.direction, TextDirection.ltr);
       expect(urdu.direction, TextDirection.rtl);
       for (final translation in [english, urdu]) {
@@ -160,7 +172,7 @@ void main() {
         expect(
           await renderQuranAyahShareImage(
             selection: range,
-            colors: colors,
+            look: look,
             translation: translation,
           ),
           isNotNull,
@@ -171,92 +183,61 @@ void main() {
     },
   );
 
-  test(
-    'adapts height with readable tiers and only allocates enabled sections',
-    () {
-      QuranAyahShareSelection selection(int lines) => QuranAyahShareSelection([
-        QuranAyah(
-          key: _verses.first.key,
-          globalIndex: _verses.first.globalIndex,
-          textUthmani: List.filled(lines, _verses.first.textUthmani).join('\n'),
-        ),
-      ], _surahs);
+  test('adapts the size of the text and only draws what is asked for', () {
+    QuranAyahShareSelection selection(int lines) => QuranAyahShareSelection([
+      QuranAyah(
+        key: _verses.first.key,
+        globalIndex: _verses.first.globalIndex,
+        textUthmani: List.filled(lines, _verses.first.textUthmani).join('\n'),
+      ),
+    ], _surahs);
 
-      var previousHeight = 0.0;
-      for (final (lines, fontSize) in [(1, 42.0), (5, 32.0), (7, 24.0)]) {
-        final ayahs = selection(lines);
-        final layout = layoutQuranAyahShareImage(
-          selection: ayahs,
-          colors: colors,
-          showBrand: false,
-        )!;
-        addTearDown(layout.dispose);
-        expect(layout.blocks, hasLength(1));
-        final quran = layout.blocks.first.$1;
-        expect(
-          quran.text!.toPlainText(),
-          UthmanicAyahText(
-            text: ayahs.ayahs.single.textUthmani,
-            ayahNumber: ayahs.ayahs.single.key.ayahNumber,
-          ).displayText,
-        );
-        expect(quran.text!.style!.fontSize, fontSize);
-        expect(quran.textDirection, TextDirection.rtl);
-        expect(quran.width / 432, inInclusiveRange(.82, .88));
-        expect(layout.height, greaterThan(previousHeight));
-        for (final (painter, offset) in layout.blocks) {
-          expect(
-            layout.top + offset + painter.height,
-            lessThanOrEqualTo(layout.height - 32),
-          );
-        }
-        previousHeight = layout.height;
-      }
-
-      final single = selection(7);
-      final bare = layoutQuranAyahShareImage(
-        selection: single,
-        colors: colors,
+    for (final (lines, fontSize) in [(1, 42.0), (5, 32.0), (7, 24.0)]) {
+      final layout = layoutQuranAyahShareImage(
+        selection: selection(lines),
+        look: look,
         showBrand: false,
       )!;
-      addTearDown(bare.dispose);
-      final branded = layoutQuranAyahShareImage(
-        selection: single,
-        colors: colors,
-      )!;
-      addTearDown(branded.dispose);
-      expect(branded.height, greaterThan(bare.height));
-      expect(branded.blocks, hasLength(bare.blocks.length + 1));
-      expect(
-        branded.blocks.last.$2,
-        greaterThan(bare.blocks.last.$2 + bare.blocks.last.$1.height + 20),
-      );
-      expect(bare.top, 32);
-      for (final choice in [english, urdu]) {
-        final translation = QuranAyahShareTranslation(choice.spec, [
+      addTearDown(layout.dispose);
+      expect(layout.quran.text!.style!.fontSize, fontSize);
+      expect(layout.quran.textDirection, TextDirection.rtl);
+      expect(layout.quran.width / 432, inInclusiveRange(.82, .88));
+      final (last, top) = layout.blocks.last;
+      expect(top + last.height, lessThanOrEqualTo(layout.height - 20));
+    }
+
+    final bare = layoutQuranAyahShareImage(
+      selection: selection(1),
+      look: look,
+      showBrand: false,
+    )!;
+    addTearDown(bare.dispose);
+    final branded = layoutQuranAyahShareImage(
+      selection: selection(1),
+      look: look,
+    )!;
+    addTearDown(branded.dispose);
+    expect(branded.blocks, hasLength(bare.blocks.length + 1));
+    expect(branded.blocks.last.$1.text!.toPlainText(), 'مآب');
+    for (final choice in [english, urdu]) {
+      final layout = layoutQuranAyahShareImage(
+        selection: selection(1),
+        look: look,
+        translation: QuranAyahShareTranslation(choice.spec, [
           choice.verses.first,
-        ]);
-        final layout = layoutQuranAyahShareImage(
-          selection: single,
-          colors: colors,
-          translation: translation,
-        )!;
-        addTearDown(layout.dispose);
-        final (quran, quranY) = layout.blocks[0];
-        final (translated, translatedY) = layout.blocks[1];
-        expect(translatedY, greaterThan(quranY + quran.height));
-        expect(translated.text!.toPlainText(), choice.verses.first);
-        expect(translated.textDirection, choice.direction);
-        expect(
-          translated.text!.style!.fontSize! / quran.text!.style!.fontSize!,
-          closeTo(.52, .001),
-        );
-        expect(layout.blocks.last.$1.text!.toPlainText(), 'مَآب');
-        expect(layout.height, greaterThan(branded.height));
-        expect(layout.top, 32);
-      }
-    },
-  );
+        ]),
+      )!;
+      addTearDown(layout.dispose);
+      final (quran, quranTop) = layout.blocks[0];
+      final (translated, translatedTop) = layout.blocks[1];
+      final (credit, creditTop) = layout.blocks[2];
+      expect(translatedTop, greaterThan(quranTop + quran.height));
+      expect(translated.text!.toPlainText(), choice.verses.first);
+      expect(translated.textDirection, choice.direction);
+      expect(credit.text!.toPlainText(), contains(choice.spec.publisher));
+      expect(creditTop + credit.height, lessThan(layout.horizon));
+    }
+  });
 
   test(
     'one RTL paragraph reuses reader markers in source order without editing ayahs',
@@ -264,12 +245,11 @@ void main() {
       final before = range.ayahs.map((ayah) => ayah.textUthmani).toList();
       final layout = layoutQuranAyahShareImage(
         selection: range,
-        colors: colors,
+        look: look,
         showBrand: false,
       )!;
       addTearDown(layout.dispose);
-      expect(layout.blocks, hasLength(1));
-      final paragraph = layout.blocks.first.$1;
+      final paragraph = layout.quran;
       expect(
         paragraph.text!.toPlainText(),
         '${_verses[0].textUthmani}\u00a0١ ${_verses[1].textUthmani}\u00a0٢',
@@ -291,7 +271,7 @@ void main() {
             textUthmani: 'وَ',
           ),
         ], _surahs),
-        colors: colors,
+        look: look,
         showBrand: false,
       )!;
       addTearDown(short.dispose);
@@ -313,8 +293,8 @@ void main() {
           ),
         ),
         textDirection: TextDirection.rtl,
-      )..layout(maxWidth: 372);
-      final count = (450 / linePainter.height).ceil();
+      )..layout(maxWidth: 364);
+      final count = (500 / linePainter.height).ceil();
       linePainter.dispose();
       final longer = QuranAyahShareSelection([
         QuranAyah(
@@ -325,11 +305,11 @@ void main() {
       ], _surahs);
       final expanded = (await renderQuranAyahShareImage(
         selection: longer,
-        colors: colors,
+        look: look,
       ))!;
       expect(
         ByteData.sublistView(expanded).getUint32(20),
-        inInclusiveRange(1351, 2025),
+        inInclusiveRange(1441, 2250),
       );
       final tooLong = QuranAyahShareSelection([
         QuranAyah(
@@ -339,149 +319,158 @@ void main() {
         ),
       ], _surahs);
       expect(
-        await renderQuranAyahShareImage(selection: tooLong, colors: colors),
+        await renderQuranAyahShareImage(selection: tooLong, look: look),
         isNull,
       );
     },
   );
 
-  testWidgets(
-    'preview switches translation and branding and shares the rendered PNG',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(400, 900));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      final requests = <MethodCall>[];
-      const channel = MethodChannel('maab/share');
-      final messenger =
-          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(channel, (call) async {
-        requests.add(call);
-        return null;
-      });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light(),
-          home: Scaffold(
-            body: QuranAyahShareSheet(
-              selection: range,
-              loadTranslations: () async => [english, urdu],
-            ),
-          ),
-        ),
-      );
-      await _ready(tester);
-      await tester.runAsync(
-        () => precacheImage(
-          tester.widget<Image>(find.byType(Image)).image,
-          tester.element(find.byType(Image)),
-        ),
-      );
-      await tester.pump();
-      expect(tester.getSize(find.byType(Image)).width, 380);
-      final initialBytes =
-          (tester.widget<Image>(find.byType(Image)).image as MemoryImage).bytes;
-      final initialHeight = ByteData.sublistView(initialBytes).getUint32(20);
-      expect(
-        tester.getSize(find.byType(Image)).height,
-        closeTo(380 * initialHeight / 1080, .01),
-      );
-      await tester.tap(find.text('إظهار الترجمة'));
-      await _ready(tester);
-      expect(
-        tester
-            .widget<DropdownButton<QuranAyahShareTranslation>>(
-              find.byType(DropdownButton<QuranAyahShareTranslation>),
-            )
-            .value,
-        same(english),
-      );
-      await tester.tap(find.byType(DropdownButton<QuranAyahShareTranslation>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text(urdu.spec.displayLabel).last);
-      await _ready(tester);
-      final before =
-          (tester.widget<Image>(find.byType(Image)).image as MemoryImage).bytes;
-      await tester.tap(find.text('إظهار اسم مآب'));
-      await _ready(tester);
-      final after =
-          (tester.widget<Image>(find.byType(Image)).image as MemoryImage).bytes;
-      expect(after, isNot(equals(before)));
-      await tester.tap(find.text('مشاركة الصورة'));
-      await tester.pump();
-      expect(requests.single.method, 'shareAyahImage');
-      expect(requests.single.arguments['png'], orderedEquals(after));
-    },
-  );
-
-  testWidgets('an empty installed library still permits a Quran-only image', (
-    tester,
-  ) async {
+  Future<void> open(
+    WidgetTester tester, {
+    QuranAyahShareSelection? selection,
+    Future<List<QuranAyahShareTranslation>> Function()? translations,
+    Size size = const Size(400, 900),
+    double text = 1,
+    bool dark = false,
+  }) async {
+    tester.view
+      ..physicalSize = size
+      ..devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = text;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
     await tester.pumpWidget(
       MaterialApp(
-        theme: AppTheme.light(),
+        theme: dark ? AppTheme.dark() : AppTheme.light(),
         home: Scaffold(
           body: QuranAyahShareSheet(
-            selection: range,
-            loadTranslations: () async => [],
+            selection: selection ?? range,
+            loadTranslations: translations ?? () async => [english, urdu],
           ),
         ),
       ),
     );
-    await _ready(tester);
-    expect(find.text('إظهار الترجمة'), findsNothing);
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNotNull,
+    await _rest(tester);
+  }
+
+  HorizonButton button(WidgetTester tester) =>
+      tester.widget<HorizonButton>(find.byType(HorizonButton));
+  Finder preview() => find.bySemanticsLabel(RegExp('^معاينة صورة الآيات'));
+
+  testWidgets('what is chosen on the page is what gets shared', (tester) async {
+    final requests = <MethodCall>[];
+    const channel = MethodChannel('maab/share');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      requests.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await open(tester);
+    expect(preview(), findsOneWidget);
+    Future<void> press(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await _rest(tester);
+      await tester.tap(finder);
+      await _rest(tester);
+    }
+
+    await press(find.bySemanticsLabel('الليل'));
+    await press(find.text('إظهار الترجمة'));
+    await press(find.text(urdu.spec.displayLabel));
+    await press(find.text('إظهار اسم مآب'));
+    await press(find.text('مشاركة'));
+
+    final expected = await tester.runAsync(
+      () => renderQuranAyahShareImage(
+        selection: range,
+        look: const QuranShareLook(tone: HorizonTone.night, dark: false),
+        translation: urdu,
+        showBrand: false,
+      ),
     );
+    expect(requests.single.method, 'shareAyahImage');
+    expect(requests.single.arguments['png'], orderedEquals(expected!));
+    expect(button(tester).onTap, isNotNull);
+  });
+
+  testWidgets('quick changes end on the last one', (tester) async {
+    for (final dark in [false, true]) {
+      await open(tester, dark: dark);
+      for (final light in ['الشروق', 'الغروب', 'الليل', 'أخضر', 'الليل']) {
+        await tester.tap(find.bySemanticsLabel(light));
+        await tester.pump(const Duration(milliseconds: 70));
+      }
+      await tester.tap(find.text('إظهار الترجمة'));
+      await tester.pump(const Duration(milliseconds: 90));
+      await tester.tap(find.text('إظهار اسم مآب'));
+      await _rest(tester);
+      await _rest(tester);
+      expect(tester.takeException(), isNull);
+      expect(tester.hasRunningAnimations, isFalse);
+      // Leaving in the middle of a change lets go of everything too.
+      await tester.tap(find.bySemanticsLabel('الشروق'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pumpWidget(const SizedBox());
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('an empty installed library still permits a Quran-only image', (
+    tester,
+  ) async {
+    await open(tester, translations: () async => []);
+    expect(find.text('إظهار الترجمة'), findsNothing);
+    expect(preview(), findsOneWidget);
+    expect(button(tester).onTap, isNotNull);
   });
 
   testWidgets('oversized content shows the readable-limit message', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: Scaffold(
-          body: QuranAyahShareSheet(
-            selection: QuranAyahShareSelection([
-              QuranAyah(
-                key: _verses.first.key,
-                globalIndex: 6077,
-                textUthmani: List.filled(
-                  100,
-                  _verses.first.textUthmani,
-                ).join('\n'),
-              ),
-            ], _surahs),
-            loadTranslations: () async =>
-                fail('Oversized selection needs no translation lookup'),
-          ),
+    await open(
+      tester,
+      selection: QuranAyahShareSelection([
+        QuranAyah(
+          key: _verses.first.key,
+          globalIndex: 6077,
+          textUthmani: List.filled(100, _verses.first.textUthmani).join('\n'),
         ),
-      ),
+      ], _surahs),
+      translations: () async =>
+          fail('Oversized selection needs no translation lookup'),
     );
-    for (var attempt = 0; attempt < 20; attempt++) {
-      await tester.pump(const Duration(milliseconds: 30));
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 25)),
-      );
-      if (find
-          .text('حدد عددًا أقل من الآيات لإنشاء صورة واضحة.')
-          .evaluate()
-          .isNotEmpty) {
-        break;
-      }
-    }
     expect(
       find.text('حدد عددًا أقل من الآيات لإنشاء صورة واضحة.'),
       findsOneWidget,
     );
-    expect(find.byType(Image), findsNothing);
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
-    );
+    expect(preview(), findsNothing);
+    expect(button(tester).onTap, isNull);
   });
+
+  for (final dark in [false, true]) {
+    for (final (size, text) in const [
+      (Size(320, 568), 1.0),
+      (Size(360, 640), 1.6),
+      (Size(390, 844), 2.0),
+      (Size(820, 1180), 1.0),
+      (Size(844, 390), 1.0),
+    ]) {
+      testWidgets(
+        'fits ${size.width.toInt()}x${size.height.toInt()} text $text '
+        '${dark ? 'dark' : 'light'}',
+        (tester) async {
+          await open(tester, size: size, text: text, dark: dark);
+          await tester.ensureVisible(find.text('إظهار الترجمة'));
+          await tester.tap(find.text('إظهار الترجمة'));
+          await _rest(tester);
+          await tester.ensureVisible(find.text('مشاركة'));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
 }
 
 Future<Uint8List> _rasterizeSurahGlyph(String glyph) async {
@@ -515,17 +504,12 @@ Future<Uint8List> _rasterizeSurahGlyph(String glyph) async {
   }
 }
 
-Future<void> _ready(WidgetTester tester) async {
+/// Lets fonts and pictures, which are real work, finish between the frames.
+Future<void> _rest(WidgetTester tester) async {
   for (var i = 0; i < 20; i++) {
     await tester.pump(const Duration(milliseconds: 30));
     await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+      () => Future<void>.delayed(const Duration(milliseconds: 15)),
     );
-    final share = find.byType(FilledButton);
-    if (share.evaluate().isNotEmpty &&
-        tester.widget<FilledButton>(share).onPressed != null) {
-      return;
-    }
   }
-  fail('Share preview did not finish rendering');
 }
