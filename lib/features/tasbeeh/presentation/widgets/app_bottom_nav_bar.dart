@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:tasbeh/core/assets/rafiqi_icons.dart';
-import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/shared/widgets/app_glass_surface.dart';
 import 'package:tasbeh/shared/widgets/rafiqi_svg_icon.dart';
 
@@ -30,17 +29,12 @@ class AppBottomNavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = context.appColors;
-    final rafiqiCardSurface = colors.isRafiqi
-        ? theme.brightness == Brightness.light
-              ? AppPalette.rafiqiLightCardSurface
-              : AppPalette.rafiqiDarkCardSurface
-        : null;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final radius = BorderRadius.circular(height / 2);
     return AppGlassSurface(
       borderRadius: radius,
-      backgroundColor: rafiqiCardSurface,
+      backgroundColor: dark ? const Color(0xED0C1D18) : const Color(0xF2FFFFFC),
+      borderColor: dark ? const Color(0xFF33433C) : const Color(0xFFDADDD3),
       child: SizedBox(
         height: height,
         child: Padding(
@@ -78,7 +72,8 @@ class _Destination extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final ink = dark ? const Color(0xFFEEF0E0) : const Color(0xFF0B3529);
     return Semantics(
       selected: selected,
       button: true,
@@ -92,9 +87,7 @@ class _Destination extends StatelessWidget {
         child: TweenAnimationBuilder<Color?>(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
-          tween: ColorTween(
-            end: selected ? colors.textPrimary : colors.navigationInactive,
-          ),
+          tween: ColorTween(end: selected ? ink : ink.withValues(alpha: .66)),
           builder: (context, color, _) => Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
