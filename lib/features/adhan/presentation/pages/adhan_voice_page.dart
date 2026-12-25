@@ -129,16 +129,18 @@ class AdhanVoicePage extends StatelessWidget {
         ),
         rising(420, 1.8, 30, _controls(voice)),
         rising(534, 2, 46, _prayers(voice)),
-        rising(
-          690,
-          2,
-          46,
-          Text(
-            'المس صلاة ليؤذن لها هذا الصوت',
-            textAlign: TextAlign.center,
-            style: theme.sans(13.5, color: theme.faint),
+        // Left out where the prayers reach down to it.
+        if (layout.span(690 - 534) > 140)
+          rising(
+            690,
+            2,
+            46,
+            Text(
+              'المس صلاة ليؤذن لها هذا الصوت',
+              textAlign: TextAlign.center,
+              style: theme.sans(13.5, color: theme.faint),
+            ),
           ),
-        ),
       ],
     );
   }
