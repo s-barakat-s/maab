@@ -85,7 +85,10 @@ void main() {
       // preparation completes.
 
       await tester.tap(find.text('القرآن'));
-      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      // Home has faded away by now; the next frame takes it off the stage.
+      await tester.pump();
 
       // The Quran tab mounts immediately and awaits the SAME in-flight
       // initialization instead of starting a second one: the entry is
