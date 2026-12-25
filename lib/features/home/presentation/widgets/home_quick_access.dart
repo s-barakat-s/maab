@@ -55,7 +55,15 @@ class _QuickAccessSection extends StatelessWidget {
                 for (final item in selectedItems.take(8))
                   SizedBox(
                     width: constraints.maxWidth / 4,
-                    child: _QuickAccessTile(item: item),
+                    child: _QuickAccessTile(
+                      item: item,
+                      // Narrow phones set all the labels a little smaller,
+                      // so the longest one is still read whole.
+                      labelSize: (13.5 * constraints.maxWidth / 350).clamp(
+                        11,
+                        13.5,
+                      ),
+                    ),
                   ),
               ],
             ),
@@ -249,9 +257,10 @@ class _QuickAccessCustomizationSheetState
 }
 
 class _QuickAccessTile extends StatelessWidget {
-  const _QuickAccessTile({required this.item});
+  const _QuickAccessTile({required this.item, required this.labelSize});
 
   final HomeFeatureItem item;
+  final double labelSize;
 
   @override
   Widget build(BuildContext context) {
@@ -271,12 +280,14 @@ class _QuickAccessTile extends StatelessWidget {
           children: [
             _QuickAccessIcon(item: item),
             const SizedBox(height: 9),
-            Text(
-              item.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: style.sans(13.5),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                item.label,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: style.sans(labelSize),
+              ),
             ),
           ],
         ),

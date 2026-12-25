@@ -26,6 +26,10 @@ class HomeDomeMetrics {
 
   /// The tip of the dome, where the light behind it is centred.
   double get tip => domeTop + 106 * scale;
+
+  /// How far below their place the dome and the sheet start the opening. They
+  /// rise together, so the foot of the dome is never seen above the sheet.
+  double get rise => 38 * scale;
 }
 
 /// The sky, the dome and the prayer written on it.
@@ -52,6 +56,17 @@ class HomeDome extends StatelessWidget {
   /// Time left for the next prayer; the line is left out while it is unknown.
   final String? remainingLabel;
 
+  /// The rise shared by the dome and the sheet, from [HomeDomeMetrics.rise]
+  /// below their place to 0.
+  static Animation<double> riseOf(
+    Animation<double> entrance,
+    HomeDomeMetrics metrics,
+  ) => Tween<double>(begin: metrics.rise, end: 0)
+      .chain(
+        CurveTween(curve: const Interval(.04, .58, curve: Curves.easeOutQuart)),
+      )
+      .animate(entrance);
+
   Animation<double> _part(double from, double to, [Curve? curve]) => CurveTween(
     curve: Interval(from, to, curve: curve ?? Curves.easeOutCubic),
   ).animate(entrance);
@@ -76,7 +91,16 @@ class HomeDome extends StatelessWidget {
       height: metrics.height,
       child: Stack(
         fit: StackFit.expand,
+        clipBehavior: Clip.none,
         children: [
+          // The sky goes on under the sheet while it is still rising.
+          Positioned(
+            top: metrics.height - 1,
+            left: 0,
+            right: 0,
+            height: metrics.rise + 1,
+            child: ColoredBox(color: style.sky.last),
+          ),
           DecoratedBox(
             decoration: BoxDecoration(
               gradient: LinearGradient(
@@ -98,15 +122,15 @@ class HomeDome extends StatelessWidget {
           ),
           Positioned.fill(
             top: metrics.domeTop,
-            child: SlideTransition(
-              position: Tween(
-                begin: const Offset(0, .11),
-                end: Offset.zero,
-              ).animate(_part(.04, .58, Curves.easeOutQuart)),
+            child: HomeRise(
+              offset: riseOf(entrance, metrics),
               child: FadeTransition(
                 opacity: _part(.04, .3, Curves.easeOut),
                 child: OverflowBox(
                   alignment: Alignment.topCenter,
+                  // Free to be narrower than a tablet, so it stays centred.
+                  minWidth: 0,
+                  minHeight: 0,
                   maxWidth: double.infinity,
                   maxHeight: double.infinity,
                   child: Stack(
@@ -128,14 +152,20 @@ class HomeDome extends StatelessWidget {
             left: 0,
             right: 0,
             height: 160 * scale,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  radius: 1,
-                  transform: const _Flatten(.5),
-                  colors: style.dark
-                      ? const [Color(0x66030F0B), Color(0x00030F0B)]
-                      : const [Color(0xA8063A2A), Color(0x00063A2A)],
+            child: Center(
+              child: SizedBox(
+                width: 390 * scale,
+                height: double.infinity,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: RadialGradient(
+                      radius: 1,
+                      transform: const _Flatten(.5),
+                      colors: style.dark
+                          ? const [Color(0x66030F0B), Color(0x00030F0B)]
+                          : const [Color(0xA8063A2A), Color(0x00063A2A)],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -166,6 +196,22 @@ class HomeDome extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Moves [child] down by [offset], without laying it out again.
+class HomeRise extends StatelessWidget {
+  const HomeRise({required this.offset, required this.child, super.key});
+
+  final Animation<double> offset;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: offset,
+    builder: (context, child) =>
+        Transform.translate(offset: Offset(0, offset.value), child: child),
+    child: child,
+  );
 }
 
 class _PrayerWords extends StatelessWidget {

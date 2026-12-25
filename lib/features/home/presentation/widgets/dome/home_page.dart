@@ -43,15 +43,16 @@ class _HomePageState extends State<HomePage>
   final _scroll = ScrollController();
   final _words = ValueNotifier<double>(1);
   late final _wordsOpacity = Animation<double>.fromValueListenable(_words);
-  late final AnimationController _opening = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1900),
-    value: _opened ? 1 : 0,
-  );
+  late final AnimationController _opening;
 
   @override
   void initState() {
     super.initState();
+    _opening = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1900),
+      value: _opened ? 1 : 0,
+    );
     _scroll.addListener(
       () => _words.value = (1 - _scroll.offset / 120).clamp(0.0, 1.0),
     );
@@ -163,11 +164,8 @@ class _HomePageState extends State<HomePage>
                       ),
                     ),
                   ),
-                  SlideTransition(
-                    position: Tween(
-                      begin: const Offset(0, .07),
-                      end: Offset.zero,
-                    ).animate(_part(.08, .62)),
+                  HomeRise(
+                    offset: HomeDome.riseOf(_opening, metrics),
                     child: _sheet(style),
                   ),
                 ],
@@ -230,7 +228,24 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  Widget _sheet(HomeStyle style) => DecoratedBox(
+  Widget _sheet(HomeStyle style) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      _sheetBody(style),
+      // The sheet has no end: pulled past the last card, it just goes on.
+      Positioned(
+        left: 0,
+        right: 0,
+        bottom: -_beyond,
+        height: _beyond + 1,
+        child: ColoredBox(color: style.ground),
+      ),
+    ],
+  );
+
+  static const _beyond = 600.0;
+
+  Widget _sheetBody(HomeStyle style) => DecoratedBox(
     decoration: BoxDecoration(
       color: style.ground,
       borderRadius: const BorderRadius.vertical(top: Radius.circular(34)),

@@ -10,6 +10,7 @@ import 'package:tasbeh/features/home/data/home_prayer_mock_data.dart';
 import 'package:tasbeh/features/home/data/repositories/daily_dhikr_repository.dart';
 import 'package:tasbeh/features/home/presentation/home_screen.dart';
 import 'package:tasbeh/features/home/presentation/models/prayer_header_data.dart';
+import 'package:tasbeh/features/home/presentation/widgets/dome/home_dome.dart';
 import 'package:tasbeh/features/home/presentation/widgets/dome/home_page.dart';
 import 'package:tasbeh/features/home/presentation/widgets/dome/home_prayer_times.dart';
 import 'package:tasbeh/features/home/presentation/widgets/dome/home_style.dart';
@@ -182,6 +183,85 @@ void main() {
 
     await tester.pumpWidget(home(1));
     expect(sheet(), settled);
+    await tester.pumpAndSettle();
+  });
+
+  for (final (width, height) in [
+    (320.0, 568.0),
+    (390.0, 844.0),
+    (820.0, 1180.0),
+    (844.0, 390.0),
+  ]) {
+    testWidgets('the dome stays centred at ${width.toInt()} wide', (
+      tester,
+    ) async {
+      size(tester, Size(width, height));
+      await tester.pumpWidget(
+        app(HomeScreen(onOpenTasbeeh: () {}, onOpenAdhkar: (_) async {})),
+      );
+      await tester.pumpAndSettle();
+      final images = find.descendant(
+        of: find.byType(HomeDome),
+        matching: find.byType(Image),
+      );
+      expect(images, findsNWidgets(2));
+      for (final image in images.evaluate()) {
+        final centre = tester.getCenter(find.byWidget(image.widget)).dx;
+        expect(centre, moreOrLessEquals(width / 2, epsilon: .5));
+      }
+    });
+  }
+
+  testWidgets('the foot of the dome is never seen above the sheet', (
+    tester,
+  ) async {
+    size(tester, const Size(390, 844));
+    await tester.pumpWidget(
+      app(HomeScreen(onOpenTasbeeh: () {}, onOpenAdhkar: (_) async {})),
+    );
+    final dome = find.descendant(
+      of: find.byType(HomeDome),
+      matching: find.byType(Image),
+    );
+    final start = tester.getBottomLeft(dome.first).dy;
+    // The times are 16 below the top of the sheet.
+    for (var frame = 0; frame < 120; frame++) {
+      final sheet = tester.getTopLeft(find.byType(HomePrayerTimes)).dy - 16;
+      final foot = tester.getBottomLeft(dome.first).dy;
+      expect(foot - sheet, moreOrLessEquals(26, epsilon: .1));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(tester.getBottomLeft(dome.first).dy, lessThan(start));
+  });
+
+  testWidgets('the sheet goes on past the last card', (tester) async {
+    size(tester, const Size(390, 844));
+    await tester.pumpWidget(
+      app(HomeScreen(onOpenTasbeeh: () {}, onOpenAdhkar: (_) async {})),
+    );
+    await tester.pumpAndSettle();
+    final scroll = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    scroll.jumpTo(scroll.maxScrollExtent);
+    await tester.pump();
+    // A finger that pulls past the end and stays there.
+    final finger = await tester.startGesture(const Offset(195, 700));
+    await finger.moveBy(const Offset(0, -500));
+    await tester.pump();
+    expect(scroll.pixels, greaterThan(scroll.maxScrollExtent));
+    final page = tester.getRect(find.byType(HomePage));
+    final sheet = find.descendant(
+      of: find.byType(SingleChildScrollView),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is ColoredBox &&
+            widget.color ==
+                HomeStyle.of(tester.element(find.byType(HomePage))).ground,
+      ),
+    );
+    expect(tester.getRect(sheet).bottom, greaterThanOrEqualTo(page.bottom));
+    await finger.up();
     await tester.pumpAndSettle();
   });
 
