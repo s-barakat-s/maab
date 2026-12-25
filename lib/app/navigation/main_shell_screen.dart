@@ -85,18 +85,24 @@ class _MainShellScreenState extends State<MainShellScreen>
   static const _everythingTab = 4;
   int _tabIndex = 0;
 
-  /// The page chosen from the bar comes up while the one before it leaves.
+  /// The page before leaves softly, then the chosen one comes up.
   late final _arrival =
       AnimationController(
         vsync: this,
-        duration: const Duration(milliseconds: 260),
+        duration: const Duration(milliseconds: 320),
         value: 1,
       )..addStatusListener((status) {
         if (status.isCompleted) setState(() => _leavingTab = null);
       });
-  late final _arriving = _arrival.drive(CurveTween(curve: Curves.easeOutCubic));
+  // One after the other, so the words of two pages never cross.
   late final _leaving = _arrival.drive(
-    Tween(begin: 1.0, end: 0.0).chain(CurveTween(curve: Curves.easeInCubic)),
+    Tween(
+      begin: 1.0,
+      end: 0.0,
+    ).chain(CurveTween(curve: const Interval(0, .36, curve: Curves.easeOut))),
+  );
+  late final _arriving = _arrival.drive(
+    CurveTween(curve: const Interval(.3, 1, curve: Curves.easeOutCubic)),
   );
   int? _leavingTab;
   bool _tasbeehInitialized = false;

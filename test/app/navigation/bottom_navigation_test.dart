@@ -114,7 +114,7 @@ void main() {
     tester.widget<HomeScreen>(find.byType(HomeScreen)).onOpenMore!();
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
-    // Both pages are there for a moment, so the screen is never empty.
+    // The page before is still leaving.
     expect(find.byType(HomeScreen), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
