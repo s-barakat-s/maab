@@ -7,11 +7,9 @@ class QuickAccessPreferencesRepository extends ChangeNotifier {
 
   static const defaultFeatures = <HomeFeature>[
     HomeFeature.tasbeeh,
-    HomeFeature.dailyWird,
     HomeFeature.radio,
-    HomeFeature.journey,
     HomeFeature.calendar,
-    HomeFeature.adhkar,
+    HomeFeature.journey,
   ];
 
   List<HomeFeature> _features = defaultFeatures;

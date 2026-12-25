@@ -10,6 +10,7 @@ import 'package:tasbeh/features/tasbeeh/presentation/screens/floating_tasbeeh_se
 import 'package:tasbeh/features/journey/presentation/screens/journey_screen.dart';
 import 'package:tasbeh/features/calendar/presentation/screens/hijri_calendar_screen.dart';
 import 'package:tasbeh/app/navigation/app_placeholder_screen.dart';
+import 'package:tasbeh/app/widgets/rafiqi_startup_intro.dart';
 import 'package:tasbeh/core/assets/rafiqi_icons.dart';
 import 'package:tasbeh/features/radio/presentation/radio_feature_scope.dart';
 import 'package:tasbeh/features/radio/presentation/radio_routes.dart';
@@ -471,6 +472,14 @@ class _MainShellScreenState extends State<MainShellScreen>
         onOpenQuran: _openQuran,
         availableFeatures: featureItems,
         quickAccess: _quickAccess,
+        revealed:
+            context.findAncestorWidgetOfExactType<RafiqiStartupIntro>() == null
+            ? null
+            : RafiqiStartupIntro.revealed,
+        bottomInset:
+            96 +
+            MediaQuery.paddingOf(context).bottom +
+            ApplicationPlayerOverlay.bottomInsetOf(context),
       ),
       AdhkarCategoriesScreen(
         active: _tabIndex == 1,
@@ -539,7 +548,7 @@ class _MainShellScreenState extends State<MainShellScreen>
                       ),
                     ),
                     SizedBox(
-                      height: _tabIndex == 1
+                      height: _tabIndex <= 1
                           ? 0
                           : 96 +
                                 MediaQuery.paddingOf(context).bottom +

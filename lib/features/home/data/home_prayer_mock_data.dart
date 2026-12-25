@@ -11,6 +11,7 @@ abstract final class HomePrayerMockData {
     currentPrayerName: 'العصـــــر',
     currentPrayerTime: '3:31',
     period: 'PM',
+    remainingLabel: 'المغرب بعد 4 ساعات',
     prayerTimesActionLabel: 'المزيد من مواقيت الصلاة',
     qiblaActionLabel: 'تحديد اتجاه القبلة',
     prayerTimes: [
