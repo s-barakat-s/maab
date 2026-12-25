@@ -30,11 +30,17 @@ class HorizonLine {
   const HorizonLine({required this.top, required this.radius});
 
   /// The planet keeps the proportions of the design on every width.
-  factory HorizonLine.fit({required double width, required double height}) =>
-      HorizonLine(
-        top: (height * .4787).clamp(290.0, 480.0),
-        radius: width * 560 / 390,
-      );
+  /// Without the [colors] there is less to put on it, so it stands lower.
+  factory HorizonLine.fit({
+    required double width,
+    required double height,
+    bool colors = true,
+  }) => HorizonLine(
+    top: colors
+        ? (height * .4787).clamp(290.0, 480.0)
+        : (height * .62).clamp(290.0, 680.0),
+    radius: width * 560 / 390,
+  );
 
   final double top, radius;
 

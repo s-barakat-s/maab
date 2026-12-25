@@ -328,7 +328,11 @@ class _AppearanceViewState extends State<AppearanceView>
     child: LayoutBuilder(
       builder: (context, box) {
         final width = box.maxWidth;
-        final line = HorizonLine.fit(width: width, height: box.maxHeight);
+        final line = HorizonLine.fit(
+          width: width,
+          height: box.maxHeight,
+          colors: widget.options.colors,
+        );
         return AnimatedBuilder(
           animation: _day,
           builder: (context, _) {
@@ -417,15 +421,25 @@ class _AppearanceViewState extends State<AppearanceView>
                       height: line.top,
                       child: _sky(tone, line, width, head),
                     ),
-                    SizedBox(height: math.max(36, line.drop(width) + 4)),
+                    SizedBox(
+                      height: math.max(
+                        36,
+                        line.drop(width) + (options.colors ? 4 : 28),
+                      ),
+                    ),
                     if (options.colors) ...[
-                      AppearanceCircles(
-                        tone: tone,
-                        turn: _turn,
-                        open: _open,
-                        prayers: _prayers,
-                        following: _following,
-                        onColor: _pickColor,
+                      // Five circles in a row, a little smaller on the
+                      // narrowest phones.
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: AppearanceCircles(
+                          tone: tone,
+                          turn: _turn,
+                          open: _open,
+                          prayers: _prayers,
+                          following: _following,
+                          onColor: _pickColor,
+                        ),
                       ),
                       const SizedBox(height: 28),
                     ],
