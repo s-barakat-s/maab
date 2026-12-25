@@ -10,7 +10,14 @@ class AppBottomNavBar extends StatelessWidget {
     required this.onChanged,
     super.key,
   });
-  final int currentIndex;
+
+  static const height = 72.0;
+
+  /// The last destination opens over the page rather than in its place.
+  static const radioIndex = 4;
+
+  /// Null while a page that has no place on the bar is open.
+  final int? currentIndex;
   final ValueChanged<int> onChanged;
 
   static const _items = [
@@ -18,7 +25,7 @@ class AppBottomNavBar extends StatelessWidget {
     (RafiqiIcons.adhkar, 'الأذكار'),
     (RafiqiIcons.quran, 'القرآن'),
     (RafiqiIcons.adhan, 'الأذان'),
-    (RafiqiIcons.more, 'المزيد'),
+    (RafiqiIcons.radio, 'الإذاعة'),
   ];
 
   @override
@@ -30,57 +37,84 @@ class AppBottomNavBar extends StatelessWidget {
               ? AppPalette.rafiqiLightCardSurface
               : AppPalette.rafiqiDarkCardSurface
         : null;
-    final activeColor = colors.primary;
-    final inactiveColor = colors.navigationInactive;
-    return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(28),
-      child: AppGlassSurface(
-        borderRadius: BorderRadius.circular(28),
-        backgroundColor: rafiqiCardSurface,
-        child: SizedBox(
-          height: 80,
+    final radius = BorderRadius.circular(height / 2);
+    return AppGlassSurface(
+      borderRadius: radius,
+      backgroundColor: rafiqiCardSurface,
+      child: SizedBox(
+        height: height,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(
-            children: List.generate(_items.length, (index) {
-              final item = _items[index];
-              final selected = currentIndex == index;
-              return Expanded(
-                child: Semantics(
-                  selected: selected,
-                  button: true,
-                  label: item.$2,
-                  child: InkWell(
+            children: [
+              for (final (index, (icon, label)) in _items.indexed)
+                Expanded(
+                  child: _Destination(
+                    icon: icon,
+                    label: label,
+                    selected: currentIndex == index,
                     onTap: () => onChanged(index),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        AnimatedScale(
-                          duration: const Duration(milliseconds: 180),
-                          curve: Curves.easeOutCubic,
-                          scale: selected ? 1.05 : 1,
-                          child: RafiqiSvgIcon(
-                            item.$1,
-                            size: 23,
-                            color: selected ? activeColor : inactiveColor,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          item.$2,
-                          maxLines: 1,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: selected ? activeColor : inactiveColor,
-                            fontWeight: selected
-                                ? FontWeight.w700
-                                : FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ),
-              );
-            }),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Destination extends StatelessWidget {
+  const _Destination({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String icon, label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.appColors;
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: InkResponse(
+        onTap: onTap,
+        containedInkWell: true,
+        customBorder: const StadiumBorder(),
+        child: TweenAnimationBuilder<Color?>(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          tween: ColorTween(
+            end: selected ? colors.textPrimary : colors.navigationInactive,
+          ),
+          builder: (context, color, _) => Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              RafiqiSvgIcon(icon, size: 23, color: color!),
+              const SizedBox(height: 5),
+              // The bar keeps its height, so its words only grow a little.
+              MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.2,
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  softWrap: false,
+                  overflow: TextOverflow.fade,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: color,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),

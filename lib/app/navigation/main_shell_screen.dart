@@ -80,6 +80,9 @@ class _MainShellScreenState extends State<MainShellScreen>
   /// Application-scoped Tasbeeh authority (Phase 2A). The shell no longer
   /// creates or disposes its own controller; the scope outlives every route.
   TasbeehController get _tasbeeh => TasbeehAppScope.controller;
+
+  /// The page of everything keeps its place after the pages of the bar.
+  static const _everythingTab = 4;
   int _tabIndex = 0;
   bool _tasbeehInitialized = false;
   final _visitedTabs = <int>{0};
@@ -189,9 +192,8 @@ class _MainShellScreenState extends State<MainShellScreen>
   }
 
   Future<void> _openJourney() async {
-    await Navigator.of(
-      context,
-    ).push<void>(MaterialPageRoute(builder: (_) => const JourneyScreen()));
+    await Navigator.of(context)
+        .push<void>(MaterialPageRoute(builder: (_) => const JourneyScreen()));
   }
 
   Future<void> _openCalendar() async {
@@ -220,9 +222,8 @@ class _MainShellScreenState extends State<MainShellScreen>
   }
 
   Future<void> _openRadio() async {
-    await Navigator.of(
-      context,
-    ).push<void>(radioFeatureRoute(scope: RadioFeatureScope.instance));
+    await Navigator.of(context)
+        .push<void>(radioFeatureRoute(scope: RadioFeatureScope.instance));
   }
 
   @override
@@ -466,7 +467,7 @@ class _MainShellScreenState extends State<MainShellScreen>
         onOpenAdhkar: _openAdhkarReader,
         onOpenJourney: _openJourney,
         onOpenPrayerTimes: () => _selectTab(3),
-        onOpenMore: () => _selectTab(4),
+        onOpenMore: () => _selectTab(_everythingTab),
         onOpenRadio: _openRadio,
         onOpenQuran: _openQuran,
         availableFeatures: featureItems,
@@ -563,8 +564,14 @@ class _MainShellScreenState extends State<MainShellScreen>
                           ? const Offset(0, 2)
                           : Offset.zero,
                       child: AppBottomNavBar(
-                        currentIndex: _tabIndex,
-                        onChanged: _selectTab,
+                        // The page of everything opens from Home.
+                        currentIndex: _tabIndex == _everythingTab
+                            ? null
+                            : _tabIndex,
+                        onChanged: (index) =>
+                            index == AppBottomNavBar.radioIndex
+                            ? _openRadio()
+                            : _selectTab(index),
                       ),
                     ),
                   ),
