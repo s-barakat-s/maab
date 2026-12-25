@@ -35,10 +35,9 @@ class FeatureFacts {
     HomeFeature.tasbeehStatistics =>
       tasbeehTotal > 0 ? 'المجموع ${grouped(tasbeehTotal)}' : null,
     HomeFeature.appearance => dark ? 'داكن' : 'فاتح',
-    // Real prayer times are not connected to the app yet.
-    HomeFeature.prayerTimes ||
-    HomeFeature.quran ||
-    HomeFeature.dailyDhikr => null,
+    // Real prayer times are not connected to the app yet, and the rest of the
+    // pages have nothing to say beyond their names.
+    _ => null,
   };
 
   String? get _wird => switch (wirdCount) {
