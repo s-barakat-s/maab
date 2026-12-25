@@ -76,7 +76,7 @@ class MainShellScreen extends StatefulWidget {
 }
 
 class _MainShellScreenState extends State<MainShellScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   /// Application-scoped Tasbeeh authority (Phase 2A). The shell no longer
   /// creates or disposes its own controller; the scope outlives every route.
   TasbeehController get _tasbeeh => TasbeehAppScope.controller;
@@ -84,6 +84,17 @@ class _MainShellScreenState extends State<MainShellScreen>
   /// The page of everything keeps its place after the pages of the bar.
   static const _everythingTab = 4;
   int _tabIndex = 0;
+
+  /// A page chosen from the bar comes up softly instead of cutting in.
+  late final _arrival = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+    value: 1,
+  );
+  late final _arrivalOpacity = CurvedAnimation(
+    parent: _arrival,
+    curve: Curves.easeOutCubic,
+  );
   bool _tasbeehInitialized = false;
   final _visitedTabs = <int>{0};
   int _homeRefreshGeneration = 0;
@@ -121,6 +132,9 @@ class _MainShellScreenState extends State<MainShellScreen>
     if (index == 2 && _tabIndex != 2) {
       QuranPerformanceTrace.beginIndex('quran-tab-selected');
       QuranPerformanceTrace.index('navigation-request');
+    }
+    if (index != _tabIndex && !MediaQuery.disableAnimationsOf(context)) {
+      _arrival.forward(from: 0);
     }
     setState(() {
       if (index == 0 && _tabIndex != 0) _homeRefreshGeneration++;
@@ -192,8 +206,9 @@ class _MainShellScreenState extends State<MainShellScreen>
   }
 
   Future<void> _openJourney() async {
-    await Navigator.of(context)
-        .push<void>(MaterialPageRoute(builder: (_) => const JourneyScreen()));
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => const JourneyScreen()));
   }
 
   Future<void> _openCalendar() async {
@@ -222,12 +237,15 @@ class _MainShellScreenState extends State<MainShellScreen>
   }
 
   Future<void> _openRadio() async {
-    await Navigator.of(context)
-        .push<void>(radioFeatureRoute(scope: RadioFeatureScope.instance));
+    await Navigator.of(
+      context,
+    ).push<void>(radioFeatureRoute(scope: RadioFeatureScope.instance));
   }
 
   @override
   void dispose() {
+    _arrivalOpacity.dispose();
+    _arrival.dispose();
     _quickAccess.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -526,17 +544,20 @@ class _MainShellScreenState extends State<MainShellScreen>
                 child: Column(
                   children: [
                     Expanded(
-                      child: IndexedStack(
-                        index: _tabIndex,
-                        children: [
-                          for (var index = 0; index < pages.length; index++)
-                            TickerMode(
-                              enabled: index == _tabIndex,
-                              child: _visitedTabs.contains(index)
-                                  ? pages[index]
-                                  : const SizedBox.shrink(),
-                            ),
-                        ],
+                      child: FadeTransition(
+                        opacity: _arrivalOpacity,
+                        child: IndexedStack(
+                          index: _tabIndex,
+                          children: [
+                            for (var index = 0; index < pages.length; index++)
+                              TickerMode(
+                                enabled: index == _tabIndex,
+                                child: _visitedTabs.contains(index)
+                                    ? pages[index]
+                                    : const SizedBox.shrink(),
+                              ),
+                          ],
+                        ),
                       ),
                     ),
                     SizedBox(

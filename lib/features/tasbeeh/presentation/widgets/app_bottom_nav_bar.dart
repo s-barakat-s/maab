@@ -80,10 +80,9 @@ class _Destination extends StatelessWidget {
       label: label,
       excludeSemantics: true,
       onTap: onTap,
-      child: InkResponse(
+      child: GestureDetector(
         onTap: onTap,
-        containedInkWell: true,
-        customBorder: const StadiumBorder(),
+        behavior: HitTestBehavior.opaque,
         child: TweenAnimationBuilder<Color?>(
           duration: const Duration(milliseconds: 220),
           curve: Curves.easeOutCubic,
