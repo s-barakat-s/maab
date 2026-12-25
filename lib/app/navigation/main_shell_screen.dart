@@ -85,16 +85,20 @@ class _MainShellScreenState extends State<MainShellScreen>
   static const _everythingTab = 4;
   int _tabIndex = 0;
 
-  /// A page chosen from the bar comes up softly instead of cutting in.
-  late final _arrival = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 260),
-    value: 1,
+  /// The page chosen from the bar comes up while the one before it leaves.
+  late final _arrival =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 260),
+        value: 1,
+      )..addStatusListener((status) {
+        if (status.isCompleted) setState(() => _leavingTab = null);
+      });
+  late final _arriving = _arrival.drive(CurveTween(curve: Curves.easeOutCubic));
+  late final _leaving = _arrival.drive(
+    Tween(begin: 1.0, end: 0.0).chain(CurveTween(curve: Curves.easeInCubic)),
   );
-  late final _arrivalOpacity = CurvedAnimation(
-    parent: _arrival,
-    curve: Curves.easeOutCubic,
-  );
+  int? _leavingTab;
   bool _tasbeehInitialized = false;
   final _visitedTabs = <int>{0};
   int _homeRefreshGeneration = 0;
@@ -134,6 +138,7 @@ class _MainShellScreenState extends State<MainShellScreen>
       QuranPerformanceTrace.index('navigation-request');
     }
     if (index != _tabIndex && !MediaQuery.disableAnimationsOf(context)) {
+      _leavingTab = _tabIndex;
       _arrival.forward(from: 0);
     }
     setState(() {
@@ -244,7 +249,6 @@ class _MainShellScreenState extends State<MainShellScreen>
 
   @override
   void dispose() {
-    _arrivalOpacity.dispose();
     _arrival.dispose();
     _quickAccess.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -544,20 +548,29 @@ class _MainShellScreenState extends State<MainShellScreen>
                 child: Column(
                   children: [
                     Expanded(
-                      child: FadeTransition(
-                        opacity: _arrivalOpacity,
-                        child: IndexedStack(
-                          index: _tabIndex,
-                          children: [
-                            for (var index = 0; index < pages.length; index++)
-                              TickerMode(
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          for (var index = 0; index < pages.length; index++)
+                            Offstage(
+                              offstage:
+                                  index != _tabIndex && index != _leavingTab,
+                              child: TickerMode(
                                 enabled: index == _tabIndex,
-                                child: _visitedTabs.contains(index)
-                                    ? pages[index]
-                                    : const SizedBox.shrink(),
+                                child: IgnorePointer(
+                                  ignoring: index != _tabIndex,
+                                  child: FadeTransition(
+                                    opacity: index == _tabIndex
+                                        ? _arriving
+                                        : _leaving,
+                                    child: _visitedTabs.contains(index)
+                                        ? pages[index]
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
                     ),
                     SizedBox(

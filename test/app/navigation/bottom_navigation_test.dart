@@ -112,11 +112,17 @@ void main() {
     expect(bar().currentIndex, 0);
 
     tester.widget<HomeScreen>(find.byType(HomeScreen)).onOpenMore!();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    // Both pages are there for a moment, so the screen is never empty.
+    expect(find.byType(HomeScreen), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
     expect(bar().currentIndex, isNull);
     expect(find.byType(HomeScreen), findsNothing);
 
     await tester.tap(find.text('الرئيسية'));
+    await tester.pump();
     await tester.pump(const Duration(seconds: 1));
     expect(bar().currentIndex, 0);
     expect(find.byType(HomeScreen), findsOneWidget);
