@@ -113,9 +113,17 @@ abstract final class KhatmahWords {
 
   static String month(DateTime day) => _months[day.month - 1];
 
-  /// «19 يناير», with the year only when it is not this one.
+  /// The year is said only when the day alone could be taken for a nearer one.
+  static bool _far(DateTime day, DateTime today) =>
+      day.difference(today).inDays.abs() > 330;
+
+  /// «19 يناير».
   static String date(DateTime day, DateTime today) =>
-      '${day.day} ${month(day)}${day.year == today.year ? '' : ' ${day.year}'}';
+      '${day.day} ${monthOf(day, today)}';
+
+  /// «يناير», or «يناير 2028» when it is far away.
+  static String monthOf(DateTime day, DateTime today) =>
+      '${month(day)}${_far(day, today) ? ' ${day.year}' : ''}';
 
   static String pages(int count) =>
       _count(count, 'صفحة واحدة', 'صفحتان', 'صفحات', 'صفحة');
