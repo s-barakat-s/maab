@@ -114,7 +114,9 @@ class JourneyNumberPainter extends CustomPainter {
     Color(0xFF0B5A44),
     Color(0xFF07402F),
     Color(0xFF07402F),
-    Color(0x0007402F),
+    // Towards the green of the sky: a fading dark green turns grey over the
+    // light on the line.
+    Color(0x001FAE80),
   ];
 
   @override
