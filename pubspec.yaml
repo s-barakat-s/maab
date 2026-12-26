@@ -133,6 +133,7 @@ flutter:
 
   shaders:
     - shaders/horizon.frag
+    - shaders/adhan_sky.frag
     - shaders/horizon.frag
     - assets/shaders/qpc_tajweed_dark.frag
     - shaders/qibla_sky.frag
