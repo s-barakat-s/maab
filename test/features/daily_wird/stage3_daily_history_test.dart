@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/time/local_day.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/daily_wird/data/repositories/daily_wird_repository.dart';
@@ -222,11 +221,11 @@ void main() {
         await tester.pumpWidget(createTestJourney());
         await tester.pumpAndSettle();
 
-        // Tap yesterday in calendar (yesterday's day number in Arabic numerals)
-        final yesterdayFinder = find.text(
-          ArabicNumerals.integer(yesterday.day),
+        // Tap yesterday in the row of the week
+        final yesterdayFinder = find.byKey(
+          ValueKey('journey-day-${LocalDay.key(yesterday)}'),
         );
-        expect(yesterdayFinder, findsWidgets);
+        expect(yesterdayFinder, findsOneWidget);
         await tester.ensureVisible(yesterdayFinder.first);
         await tester.pumpAndSettle();
         await tester.tap(yesterdayFinder.first);

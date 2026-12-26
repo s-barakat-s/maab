@@ -1,126 +1,166 @@
-part of '../screens/journey_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:tasbeh/features/journey/domain/journey_words.dart';
+import 'package:tasbeh/shared/horizon/horizon_page.dart';
+import 'package:tasbeh/shared/horizon/horizon_palette.dart';
+import 'package:tasbeh/shared/horizon/horizon_sky.dart';
 
-class _JourneyHero extends StatelessWidget {
-  const _JourneyHero({
-    required this.current,
+/// The number of days, coming up from behind the horizon like a sunrise.
+class JourneyHero extends StatelessWidget {
+  const JourneyHero({
+    required this.streak,
     required this.longest,
-    required this.weekCompleted,
+    required this.entrance,
+    super.key,
   });
-  final int current;
-  final int longest;
-  final int weekCompleted;
+
+  final int streak, longest;
+  final Animation<double> entrance;
+
+  /// Top of the line, from the top of the header.
+  static const line = 302.0;
+
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 25),
-      decoration: BoxDecoration(
-        color: colors.primary,
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: colors.outline.withValues(alpha: .7)),
-      ),
-      child: Column(
-        children: [
-          Icon(
-            Icons.local_fire_department_outlined,
-            color: colors.secondary,
-            size: 28,
+    final p = HorizonPalette.of(context);
+    final apex = HorizonPage.headerTop(context) + line;
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: HorizonSky(
+            tone: HorizonTone.emerald,
+            apex: apex,
+            light: entrance.drive(CurveTween(curve: Curves.easeOutCubic)),
           ),
-          const SizedBox(height: 8),
-          Text(
-            ArabicNumerals.integer(current),
-            style: TextStyle(
-              color: colors.onPrimary,
-              fontSize: 52,
-              height: 1,
-              fontWeight: FontWeight.w700,
+        ),
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: apex + 40,
+          child: Semantics(
+            label: '$streak',
+            child: RepaintBoundary(
+              child: CustomPaint(
+                painter: JourneyNumberPainter(
+                  number: streak,
+                  line: apex,
+                  dark: p.dark,
+                  rise: entrance.drive(
+                    CurveTween(
+                      curve: const Interval(0, .82, curve: Curves.easeOutQuart),
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
-          const SizedBox(height: 7),
-          Text(
-            'يومًا متواصلًا',
-            style: TextStyle(
-              fontFamily: AppFonts.expressive,
-              color: colors.onPrimary,
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(24, apex + 40, 24, 30),
+          child: HorizonReveal(
+            animation: entrance,
+            from: .34,
+            child: SizedBox(
+              width: double.infinity,
+              child: Column(
+                children: [
+                  Text(
+                    JourneyWords.streakTitle(streak),
+                    textAlign: TextAlign.center,
+                    style: p.serif(streak == 0 ? 33 : 40),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    longest == 0
+                        ? 'أتمّ وردك وتبدأ رحلتك'
+                        : 'أطول سلسلة ${JourneyWords.days(longest)}',
+                    textAlign: TextAlign.center,
+                    style: p.sans(15.5, color: p.soft),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(height: 20),
-          Divider(color: colors.outline.withValues(alpha: .55)),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _HeroDetail(
-                label: 'أطول سلسلة',
-                value: '${ArabicNumerals.integer(longest)} يومًا',
-              ),
-              Container(
-                width: 1,
-                height: 34,
-                color: colors.outline.withValues(alpha: .55),
-              ),
-              _HeroDetail(
-                label: 'هذا الأسبوع',
-                value:
-                    '${ArabicNumerals.integer(weekCompleted)} من ${ArabicNumerals.integer(7)}',
-              ),
-            ],
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
 
-class _HeroDetail extends StatelessWidget {
-  const _HeroDetail({required this.label, required this.value});
-  final String label;
-  final String value;
-  @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      Text(
-        value,
-        style: TextStyle(
-          color: context.appColors.onPrimary,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-      const SizedBox(height: 3),
-      Text(
-        label,
-        style: TextStyle(color: context.appColors.onPrimaryMuted, fontSize: 12),
-      ),
-    ],
-  );
-}
+/// Paints the number so that its feet dissolve into the light of the line.
+class JourneyNumberPainter extends CustomPainter {
+  JourneyNumberPainter({
+    required this.number,
+    required this.line,
+    required this.dark,
+    this.rise = kAlwaysCompleteAnimation,
+  }) : super(repaint: rise);
 
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.trailing});
-  final String title;
-  final String? trailing;
+  final int number;
+
+  /// Height of the horizon.
+  final double line;
+  final bool dark;
+  final Animation<double> rise;
+
+  static const _size = 340.0;
+  static const _night = [
+    Color(0xFFF4FFF9),
+    Color(0xFF8CF0C6),
+    Color(0xFF7BE0B6),
+    Color(0x0045B98C),
+  ];
+  static const _pearl = [
+    Color(0xFF0B5A44),
+    Color(0xFF07402F),
+    Color(0xFF07402F),
+    // Towards the green of the sky: a fading dark green turns grey over the
+    // light on the line.
+    Color(0x001FAE80),
+  ];
+
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: Text(
-          title,
-          style: const TextStyle(
-            fontFamily: AppFonts.primary,
-            fontSize: 25,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
+  void paint(Canvas canvas, Size size) {
+    if (rise.value <= 0) return;
+    // The gradient belongs to the sky, not to the number: rising, the number
+    // walks out of the dissolved part.
+    final ink = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        stops: const [0, .55, .62, .82],
+        colors: dark ? _night : _pearl,
+      ).createShader(Rect.fromLTRB(0, line - 278, size.width, line + 72));
+    var text = _layout(_size, ink);
+    // Longer numbers get smaller and keep standing on the same line.
+    final room = size.width - 56;
+    if (text.width > room) {
+      final smaller = _size * room / text.width;
+      text.dispose();
+      text = _layout(smaller, ink);
+    }
+    final base = text.computeDistanceToActualBaseline(TextBaseline.alphabetic);
+    final feet = line + 22 + 150 * (1 - rise.value);
+    text
+      ..paint(canvas, Offset((size.width - text.width) / 2, feet - base))
+      ..dispose();
+  }
+
+  TextPainter _layout(double size, Paint ink) => TextPainter(
+    text: TextSpan(
+      text: '$number',
+      style: TextStyle(
+        fontFamily: 'Outfit',
+        fontSize: size,
+        fontWeight: FontWeight.w500,
+        letterSpacing: number > 9 ? -size * .03 : 0,
+        foreground: ink,
       ),
-      if (trailing != null)
-        Text(
-          trailing!,
-          style: Theme.of(
-            context,
-          ).textTheme.labelLarge?.copyWith(color: context.appColors.secondary),
-        ),
-    ],
-  );
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+
+  @override
+  bool shouldRepaint(JourneyNumberPainter old) =>
+      number != old.number || line != old.line || dark != old.dark;
 }
