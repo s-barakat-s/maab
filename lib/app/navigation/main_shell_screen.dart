@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tasbeh/shared/widgets/app_decorative_background.dart';
+import 'package:tasbeh/features/all_maab/presentation/all_maab_screen.dart';
 import 'package:tasbeh/features/tasbeeh/application/tasbeeh_app_scope.dart';
 import 'package:tasbeh/features/tasbeeh/application/tasbeeh_controller.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_settings.dart';
@@ -21,7 +22,6 @@ import 'package:tasbeh/features/tasbeeh/presentation/screens/manual_tasbeeh_logg
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/widgets/app_bottom_nav_bar.dart';
 import 'package:tasbeh/features/settings/presentation/screens/appearance_screen.dart';
-import 'package:tasbeh/features/settings/presentation/screens/more_screen.dart';
 import 'package:tasbeh/features/adhkar/data/repositories/adhkar_local_repository.dart';
 import 'package:tasbeh/features/adhkar/presentation/screens/wird_reader_screen.dart';
 import 'package:tasbeh/features/home/presentation/home_screen.dart';
@@ -531,10 +531,15 @@ class _MainShellScreenState extends State<MainShellScreen>
         },
         navBarHeight: 96 + ApplicationPlayerOverlay.bottomInsetOf(context),
       ),
-      MoreScreen(
+      AllMaabScreen(
         features: featureItems,
+        onContinueReading: _openQuran,
         quickAccess: _quickAccess,
         active: _tabIndex == 4,
+        bottomInset:
+            96 +
+            MediaQuery.paddingOf(context).bottom +
+            ApplicationPlayerOverlay.bottomInsetOf(context),
       ),
     ];
 
@@ -579,7 +584,8 @@ class _MainShellScreenState extends State<MainShellScreen>
                       ),
                     ),
                     SizedBox(
-                      height: _tabIndex <= 1 || _tabIndex == 3
+                      // Home, Adhkar, Adhan and All Maab own their insets.
+                      height: _tabIndex != 2
                           ? 0
                           : 96 +
                                 MediaQuery.paddingOf(context).bottom +
