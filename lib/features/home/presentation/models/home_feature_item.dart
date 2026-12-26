@@ -20,7 +20,9 @@ class HomeFeatureItem {
 
   String? get category => switch (feature) {
     HomeFeature.quran => 'القرآن والعلم',
-    HomeFeature.adhkar || HomeFeature.tasbeeh => 'الصلاة والعبادات',
+    HomeFeature.adhkar ||
+    HomeFeature.tasbeeh ||
+    HomeFeature.qibla => 'الصلاة والعبادات',
     HomeFeature.dailyWird ||
     HomeFeature.dailyDhikr ||
     HomeFeature.journey ||
@@ -38,6 +40,7 @@ class HomeFeatureItem {
     HomeFeature.quran => const ['قران', 'مصحف', 'تلاوة', 'تفسير'],
     HomeFeature.adhkar => const ['ذكر', 'ورد', 'الصباح', 'المساء'],
     HomeFeature.calendar => const ['تاريخ', 'هجري'],
+    HomeFeature.qibla => const ['قبله', 'الكعبة', 'بوصلة', 'اتجاه'],
     HomeFeature.appearance => const ['الإعدادات'],
     _ => const [],
   };

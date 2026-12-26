@@ -8,6 +8,7 @@ enum HomeFeature {
   radio,
   journey,
   calendar,
+  qibla,
   tasbeehStatistics,
   appearance,
 }

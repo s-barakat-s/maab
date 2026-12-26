@@ -26,6 +26,8 @@ import 'package:tasbeh/features/home/presentation/home_screen.dart';
 import 'package:tasbeh/features/home/data/repositories/quick_access_preferences_repository.dart';
 import 'package:tasbeh/features/home/domain/home_feature.dart';
 import 'package:tasbeh/features/home/presentation/models/home_feature_item.dart';
+import 'package:tasbeh/features/qibla/data/pending_qibla_source.dart';
+import 'package:tasbeh/features/qibla/presentation/qibla_route.dart';
 import 'package:tasbeh/features/quran/presentation/quran_index_screen.dart';
 import 'package:tasbeh/features/quran/presentation/dev_research_quran_entry.dart';
 import 'package:tasbeh/features/quran/presentation/quran_routes.dart';
@@ -197,6 +199,16 @@ class _MainShellScreenState extends State<MainShellScreen>
   Future<void> _openCalendar() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(builder: (_) => const HijriCalendarScreen()),
+    );
+  }
+
+  Future<void> _openQibla() async {
+    await Navigator.of(context).push<void>(
+      qiblaRoute(
+        source: PendingQiblaSource(
+          onAction: () => _showMessage('قريبًا في maab'),
+        ),
+      ),
     );
   }
 
@@ -440,6 +452,12 @@ class _MainShellScreenState extends State<MainShellScreen>
       label: 'التقويم الهجري',
       icon: RafiqiIcons.calendar,
       onTap: _openCalendar,
+    ),
+    HomeFeatureItem(
+      feature: HomeFeature.qibla,
+      label: 'القبلة',
+      icon: RafiqiIcons.qibla,
+      onTap: _openQibla,
     ),
     HomeFeatureItem(
       feature: HomeFeature.tasbeehStatistics,
