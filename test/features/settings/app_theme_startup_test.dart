@@ -103,6 +103,8 @@ void main() {
     await tester.pump();
     expect(find.text('ألوان مَآب'), findsNothing);
     expect(find.text('اختر الألوان التي تناسبك'), findsNothing);
-    expect(find.byType(SwitchListTile), findsOneWidget);
+    expect(find.text('اسحب لتغيّر اللون'), findsNothing);
+    expect(find.bySemanticsLabel('فاتح'), findsOneWidget);
+    expect(find.bySemanticsLabel('داكن'), findsOneWidget);
   });
 }
