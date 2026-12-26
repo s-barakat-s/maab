@@ -235,7 +235,8 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
         ),
         actions: [
           if (tasmeeDebugEnabled)
-            TextButton(
+            IconButton(
+              tooltip: 'التسميع التجريبي',
               onPressed: () => Navigator.of(context).push<void>(
                 MaterialPageRoute(
                   builder: (_) => TasmeeDebugScreen(
@@ -244,7 +245,7 @@ class _QuranReaderScreenState extends State<QuranReaderScreen> {
                   ),
                 ),
               ),
-              child: const Text('التسميع التجريبي'),
+              icon: const Icon(Icons.mic_none_rounded),
             ),
           _WordMeaningsAppBarAction(
             enabled: _wordMeaningsEnabled,

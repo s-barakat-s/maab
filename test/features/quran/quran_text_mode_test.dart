@@ -176,12 +176,12 @@ void main() {
   testWidgets(
     'production reader defaults to Paper without a Text Mode action',
     (tester) async {
-      const target = QuranNavigationTarget(
+      final target = QuranNavigationTarget(
         ayahKey: AyahKey(1, 1),
         pageKey: MushafPageKey(MushafEditionId('synthetic-edition'), 1),
       );
       await tester.pumpWidget(
-        const MaterialApp(
+        MaterialApp(
           home: Directionality(
             textDirection: TextDirection.rtl,
             child: QuranReaderScreen(

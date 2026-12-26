@@ -10,7 +10,6 @@ import 'package:tasbeh/features/adhkar/presentation/screens/adhkar_categories_sc
 import 'package:tasbeh/features/tasbeeh/presentation/screens/floating_tasbeeh_settings_screen.dart';
 import 'package:tasbeh/features/journey/presentation/screens/journey_screen.dart';
 import 'package:tasbeh/features/calendar/presentation/screens/hijri_calendar_screen.dart';
-import 'package:tasbeh/app/navigation/app_placeholder_screen.dart';
 import 'package:tasbeh/app/widgets/rafiqi_startup_intro.dart';
 import 'package:tasbeh/features/adhan/presentation/adhan_screen.dart';
 import 'package:tasbeh/core/assets/rafiqi_icons.dart';
@@ -553,6 +552,7 @@ class _MainShellScreenState extends State<MainShellScreen>
           : const QuranIndexScreen(),
       AdhanScreen(
         active: _tabIndex == 3,
+        onOpenQibla: _openQibla,
         onNavBar: (visible) {
           if (mounted && _adhanNavBarVisible != visible) {
             setState(() => _adhanNavBarVisible = visible);

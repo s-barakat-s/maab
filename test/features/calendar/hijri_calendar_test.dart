@@ -6,7 +6,7 @@ import 'package:tasbeh/features/calendar/domain/calendar_days.dart';
 import 'package:tasbeh/features/calendar/domain/calendar_words.dart';
 import 'package:tasbeh/features/calendar/presentation/screens/hijri_calendar_screen.dart';
 import 'package:tasbeh/features/daily_wird/data/repositories/daily_wird_repository.dart';
-import 'package:tasbeh/features/home/data/home_prayer_mock_data.dart';
+import 'package:tasbeh/core/time/hijri_date.dart';
 import 'package:tasbeh/features/home/presentation/home_screen.dart';
 
 /// The page has moving springs and a loading picture: it is pumped by time.
@@ -52,7 +52,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text(HomePrayerMockData.header.hijriDate), findsOneWidget);
+      expect(find.text(HijriDate.now().formatFull()), findsOneWidget);
       await tester.tap(find.byTooltip('الإعدادات'));
       expect(settingsTaps, 1);
     },

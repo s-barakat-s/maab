@@ -1,0 +1,4 @@
+# These verified source/artifact bytes are pinned by the Quran manifests.
+quran_resources/tanzil_simple_1_1_copy/quran-simple.xml -text
+quran_resources/tanzil_simple_1_1_copy/tanzil_simple_1_1_copy_text.json -text
+quran_resources/quranenc_arabic_moyassar/quranenc_arabic_moyassar_tafsir.json -text

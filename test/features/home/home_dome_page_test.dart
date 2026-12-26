@@ -6,7 +6,8 @@ import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/core/theme/rafiqi_palette.dart';
 import 'package:tasbeh/core/time/local_day.dart';
 import 'package:tasbeh/features/daily_wird/data/repositories/daily_wird_repository.dart';
-import 'package:tasbeh/features/home/data/home_prayer_mock_data.dart';
+import 'package:tasbeh/features/home/data/home_prayer_data.dart';
+import 'package:tasbeh/features/adhan/data/calculated_adhan_times.dart';
 import 'package:tasbeh/features/home/data/repositories/daily_dhikr_repository.dart';
 import 'package:tasbeh/features/home/presentation/home_screen.dart';
 import 'package:tasbeh/features/home/presentation/models/prayer_header_data.dart';
@@ -135,6 +136,9 @@ void main() {
     size(tester, const Size(390, 844));
     var settings = 0;
     var times = 0;
+    final source = CalculatedAdhanTimes(
+      clock: () => DateTime.utc(2026, 12, 26, 14),
+    );
     await tester.pumpWidget(
       app(
         HomeScreen(
@@ -142,17 +146,18 @@ void main() {
           onOpenAdhkar: (_) async {},
           onOpenMore: () => settings++,
           onOpenPrayerTimes: () => times++,
+          prayerTimes: source,
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    const header = HomePrayerMockData.header;
+    final header = homePrayerData(source);
     expect(find.text('العصر'), findsNWidgets(2));
-    expect(find.text('3:31'), findsOneWidget);
+    expect(find.text(header.currentPrayerTime), findsOneWidget);
     expect(find.text(header.hijriDate), findsOneWidget);
     expect(find.text(header.remainingLabel!), findsOneWidget);
-    expect(find.bySemanticsLabel('الأربعاء'), findsOneWidget);
+    expect(find.bySemanticsLabel('السبت'), findsOneWidget);
 
     await tester.tap(find.byTooltip('الإعدادات'));
     await tester.tap(find.byType(HomePrayerTimes));

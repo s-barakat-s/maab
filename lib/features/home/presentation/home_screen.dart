@@ -13,7 +13,9 @@ import 'package:tasbeh/features/daily_wird/domain/entities/daily_wird.dart';
 import 'package:tasbeh/features/daily_wird/presentation/widgets/daily_wird_view.dart';
 import 'package:tasbeh/features/home/data/repositories/daily_dhikr_repository.dart';
 import 'package:tasbeh/features/home/data/repositories/quick_access_preferences_repository.dart';
-import 'package:tasbeh/features/home/data/home_prayer_mock_data.dart';
+import 'package:tasbeh/features/home/data/home_prayer_data.dart';
+import 'package:tasbeh/features/adhan/data/calculated_adhan_times.dart';
+import 'package:tasbeh/features/adhan/domain/adhan_day.dart';
 import 'package:tasbeh/features/home/domain/adhkar_time_period.dart';
 import 'package:tasbeh/features/home/domain/home_feature.dart';
 import 'dart:async';
@@ -55,6 +57,7 @@ class HomeScreen extends StatefulWidget {
     this.quickAccess,
     this.revealed,
     this.bottomInset = 40,
+    this.prayerTimes,
     super.key,
   });
   final VoidCallback onOpenTasbeeh;
@@ -74,6 +77,9 @@ class HomeScreen extends StatefulWidget {
   /// Room for the bottom bar and the player, which are drawn over the page.
   final double bottomInset;
 
+  @visibleForTesting
+  final AdhanTimesSource? prayerTimes;
+
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
@@ -89,6 +95,8 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   late final ValueListenable<int> _morningDefinitionChanges;
   late final ValueListenable<int> _eveningDefinitionChanges;
   Timer? _timeBoundaryTimer;
+  Timer? _prayerTimer;
+  late final _prayerTimes = widget.prayerTimes ?? CalculatedAdhanTimes();
 
   Set<String> get _completedIds => _store.initialized
       ? _store.todayRecord.items
@@ -113,6 +121,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         AdhkarCollectionOverridesRepository.instance.changesFor('evening')
           ..addListener(_onEveningProgressChanged);
     _scheduleTimeBoundary();
+    _schedulePrayerRefresh();
     _quickAccess.initialize();
     _loadHomeState();
   }
@@ -128,6 +137,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     _morningDefinitionChanges.removeListener(_onMorningProgressChanged);
     _eveningDefinitionChanges.removeListener(_onEveningProgressChanged);
     _timeBoundaryTimer?.cancel();
+    _prayerTimer?.cancel();
     super.dispose();
   }
 
@@ -135,12 +145,27 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _scheduleTimeBoundary();
+      _schedulePrayerRefresh();
+      setState(() {});
       _loadHomeState();
     }
   }
 
   void _onStoreChanged() {
     if (mounted) setState(() {});
+  }
+
+  void _schedulePrayerRefresh() {
+    _prayerTimer?.cancel();
+    final now = _prayerTimes.now();
+    _prayerTimer = Timer(
+      Duration(milliseconds: 60000 - now.second * 1000 - now.millisecond),
+      () {
+        if (!mounted) return;
+        setState(() {});
+        _schedulePrayerRefresh();
+      },
+    );
   }
 
   void _onQuickAccessChanged() {
@@ -242,7 +267,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    const header = HomePrayerMockData.header;
+    final header = homePrayerData(_prayerTimes);
     final period = AdhkarTimePeriod.now();
     final wird = widget.availableFeatures
         .where((item) => item.feature == HomeFeature.dailyWird)
