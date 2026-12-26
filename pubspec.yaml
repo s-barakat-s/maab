@@ -98,6 +98,7 @@ flutter:
     - assets/image/home/dome/
     - assets/branding/
     - assets/image/quran/surah_header.png
+    - assets/image/calendar/moon.webp
     - assets/icons/svg/
     - assets/data/adhkar/
     - assets/data/adhkar/normalized/
@@ -132,6 +133,7 @@ flutter:
     # - assets/image/zekr/ocean_zekr_dark.png
 
   shaders:
+    - shaders/moon.frag
     - shaders/horizon.frag
     - shaders/adhan_sky.frag
     - shaders/horizon.frag

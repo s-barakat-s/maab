@@ -1,13 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
-import 'package:tasbeh/core/time/hijri_date.dart';
+import 'package:tasbeh/features/calendar/domain/calendar_days.dart';
+import 'package:tasbeh/features/calendar/domain/calendar_words.dart';
 import 'package:tasbeh/features/calendar/presentation/screens/hijri_calendar_screen.dart';
 import 'package:tasbeh/features/daily_wird/data/repositories/daily_wird_repository.dart';
 import 'package:tasbeh/features/home/data/home_prayer_mock_data.dart';
 import 'package:tasbeh/features/home/presentation/home_screen.dart';
+
+/// The page has moving springs and a loading picture: it is pumped by time.
+Future<void> settle(WidgetTester tester) async {
+  for (var i = 0; i < 90; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+}
+
+/// "Today" in the header, there only while another day is open.
+final pill = find.ancestor(
+  of: find.text('اليوم'),
+  matching: find.byType(AnimatedOpacity),
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -45,101 +58,142 @@ void main() {
     },
   );
 
-  testWidgets(
-    'HijriCalendarScreen navigates months and displays Gregorian date on day tap',
-    (tester) async {
-      await tester.pumpWidget(createTestWidget(const HijriCalendarScreen()));
-      await tester.pumpAndSettle();
-
-      final todayHijri = HijriDate.now();
-
-      // Verify title and month name
-      expect(find.text('التقويم الهجري'), findsOneWidget);
-      expect(find.text(todayHijri.formatMonthYear()), findsOneWidget);
-
-      // Verify today's panel is present
-      expect(find.text('يوافق'), findsOneWidget);
-      expect(
-        find.text(
-          HijriDate.formatGregorianFull(
-            todayHijri.toGregorian(),
-            includeWeekday: true,
-            includeSuffix: true,
-          ),
-        ),
-        findsOneWidget,
-      );
-
-      // Navigate to next month
-      await tester.tap(find.byTooltip('الشهر التالي'));
-      await tester.pumpAndSettle();
-
-      // "اليوم" button should now appear
-      expect(find.text('اليوم'), findsOneWidget);
-
-      // Tap "اليوم" to return to current month
-      await tester.tap(find.text('اليوم'));
-      await tester.pumpAndSettle();
-
-      expect(find.text(todayHijri.formatMonthYear()), findsOneWidget);
-
-      // Tap a specific day in the grid, e.g. day 5
-      final day5String = ArabicNumerals.integer(5, groupThousands: false);
-      final day5Finder = find.text(day5String);
-      if (day5Finder.evaluate().isNotEmpty) {
-        await tester.tap(day5Finder.first);
-        await tester.pumpAndSettle();
-
-        final day5Hijri = HijriDate(
-          year: todayHijri.year,
-          month: todayHijri.month,
-          day: 5,
-        );
-        final day5Gregorian = day5Hijri.toGregorian();
-
-        expect(
-          find.text(
-            HijriDate.formatGregorianFull(
-              day5Gregorian,
-              includeWeekday: true,
-              includeSuffix: true,
+  Future<void> open(
+    WidgetTester tester, {
+    Size size = const Size(390, 844),
+    double text = 1,
+    bool dark = false,
+  }) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = text;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: dark ? AppTheme.dark() : AppTheme.light(),
+        locale: const Locale('ar'),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute(
+                  builder: (_) => const Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: HijriCalendarScreen(),
+                  ),
+                ),
+              ),
+              child: const Text('open'),
             ),
           ),
-          findsOneWidget,
-        );
-      }
-    },
-  );
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await settle(tester);
+  }
 
-  testWidgets(
-    'HijriCalendarScreen handles previous month and year boundary correctly',
-    (tester) async {
-      await tester.pumpWidget(createTestWidget(const HijriCalendarScreen()));
-      await tester.pumpAndSettle();
+  final today = CalendarDays.today();
+  final now = CalendarDays.hijri(today);
 
-      final todayHijri = HijriDate.now();
+  testWidgets('opens on tonight, with nothing to go back to', (tester) async {
+    await open(tester);
+    expect(find.text('${now.day}'), findsWidgets);
+    expect(find.text(CalendarWords.gregorian(today)), findsWidgets);
+    expect(find.text('الأيام البيض'), findsWidgets);
+    expect(tester.widget<AnimatedOpacity>(pill).opacity, 0);
+  });
 
-      // Tap previous month
-      await tester.tap(find.byTooltip('الشهر السابق'));
-      await tester.pumpAndSettle();
+  testWidgets('a swipe goes one day on, the pill comes back', (tester) async {
+    await open(tester);
+    await tester.timedDragFrom(
+      const Offset(150, 220),
+      const Offset(130, 0),
+      const Duration(milliseconds: 400),
+    );
+    await settle(tester);
+    expect(find.text(CalendarWords.gregorian(today + 1)), findsWidgets);
+    expect(tester.widget<AnimatedOpacity>(pill).opacity, 1);
 
-      final expectedPrevMonth = todayHijri.month == 1
-          ? 12
-          : todayHijri.month - 1;
-      final expectedPrevYear = todayHijri.month == 1
-          ? todayHijri.year - 1
-          : todayHijri.year;
-      final expectedPrevHijri = HijriDate(
-        year: expectedPrevYear,
-        month: expectedPrevMonth,
-        day: 1,
+    await tester.tap(find.text('اليوم').first);
+    await settle(tester);
+    expect(find.text(CalendarWords.gregorian(today)), findsWidgets);
+    expect(tester.widget<AnimatedOpacity>(pill).opacity, 0);
+  });
+
+  testWidgets('the month opens, a day is chosen, back returns to its night', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('ليل الشهر'));
+    await settle(tester);
+    expect(find.byTooltip('اختيار الشهر'), findsOneWidget);
+
+    final other = now.day == 10 ? 11 : 10;
+    final day = today - now.day + other;
+    final label = '$other ${now.monthName}، ${CalendarWords.gregorian(day)}';
+    final cell = find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.label == label,
+    );
+    await tester.tap(cell.last);
+    await settle(tester);
+
+    await tester.tap(find.byTooltip('رجوع'));
+    await settle(tester);
+    expect(find.byType(HijriCalendarScreen), findsOneWidget);
+    expect(find.byTooltip('ليل الشهر'), findsOneWidget);
+    expect(find.text(CalendarWords.gregorian(day)), findsWidgets);
+
+    await tester.tap(find.byTooltip('رجوع'));
+    await settle(tester);
+    expect(find.byType(HijriCalendarScreen), findsNothing);
+  });
+
+  testWidgets('swiping the month moves to the next and the previous one', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.byTooltip('ليل الشهر'));
+    await settle(tester);
+    final month = CalendarDays.monthOf(now);
+    String name(int m) => CalendarDays.monthStart(m).monthName;
+
+    await tester.flingFrom(const Offset(80, 480), const Offset(240, 0), 900);
+    await settle(tester);
+    expect(find.text(name(month + 1)).hitTestable(), findsOneWidget);
+
+    for (var i = 0; i < 2; i++) {
+      await tester.flingFrom(
+        const Offset(320, 480),
+        const Offset(-240, 0),
+        900,
       );
+      await settle(tester);
+    }
+    expect(find.text(name(month - 1)).hitTestable(), findsOneWidget);
+  });
 
-      expect(find.text(expectedPrevHijri.formatMonthYear()), findsOneWidget);
-
-      // Tap back button
-      await tester.tap(find.byTooltip('رجوع'));
-      await tester.pumpAndSettle();
-    },
-  );
+  for (final dark in [false, true]) {
+    for (final (size, text) in const [
+      (Size(320, 568), 1.0),
+      (Size(360, 640), 1.5),
+      (Size(820, 1180), 1.0),
+      (Size(844, 390), 1.0),
+    ]) {
+      testWidgets('fits ${size.width.toInt()}x${size.height.toInt()} '
+          'text $text ${dark ? 'dark' : 'light'}', (tester) async {
+        await open(tester, size: size, text: text, dark: dark);
+        await tester.tap(find.byTooltip('بحث عن تاريخ'));
+        await settle(tester);
+        expect(find.text('الذهاب إلى تاريخ'), findsOneWidget);
+        await tester.tapAt(const Offset(5, 5));
+        await settle(tester);
+        await tester.tap(find.byTooltip('ليل الشهر'));
+        await settle(tester);
+        expect(tester.takeException(), isNull);
+      });
+    }
+  }
 }
