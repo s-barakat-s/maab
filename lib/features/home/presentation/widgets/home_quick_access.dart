@@ -13,67 +13,60 @@ class _QuickAccessSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
+    final style = HomeStyle.of(context);
     final byFeature = {for (final item in items) item.feature: item};
     final selectedItems = [
       for (final feature in selectedFeatures) ?byFeature[feature],
     ];
 
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: const EdgeInsetsDirectional.only(start: 4, bottom: 12),
+          padding: const EdgeInsetsDirectional.only(start: 6, bottom: 8),
           child: Row(
             children: [
-              Expanded(
-                child: Text(
-                  'الوصول السريع',
-                  style: TextStyle(
-                    fontFamily: AppFonts.primary,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: colors.textPrimary,
-                  ),
-                ),
-              ),
-              TextButton.icon(
+              Expanded(child: Text('الوصول السريع', style: style.title(17.5))),
+              TextButton(
                 onPressed: () => _customize(context),
-                icon: const Icon(Icons.tune_rounded, size: 18),
-                label: const Text('تخصيص'),
+                style: TextButton.styleFrom(
+                  foregroundColor: style.accent,
+                  textStyle: style.sans(14),
+                  minimumSize: const Size(48, 44),
+                ),
+                child: const Text('تخصيص'),
               ),
             ],
           ),
         ),
         if (selectedItems.isEmpty)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
             child: Text(
               'اضغط «تخصيص» لإضافة اختصاراتك المفضلة',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: colors.textSecondary),
+              style: style.sans(14, color: style.faint),
             ),
           )
         else
           LayoutBuilder(
-            builder: (context, constraints) {
-              const columns = 4;
-              final gap = constraints.maxWidth < 350 ? 6.0 : 10.0;
-              final itemWidth =
-                  (constraints.maxWidth - gap * (columns - 1)) / columns;
-              return Wrap(
-                spacing: gap,
-                runSpacing: 10,
-                children: [
-                  for (final item in selectedItems.take(8))
-                    SizedBox(
-                      width: itemWidth,
-                      child: _QuickAccessTile(item: item),
+            builder: (context, constraints) => Wrap(
+              runSpacing: 14,
+              children: [
+                for (final item in selectedItems.take(8))
+                  SizedBox(
+                    width: constraints.maxWidth / 4,
+                    child: _QuickAccessTile(
+                      item: item,
+                      // Narrow phones set all the labels a little smaller,
+                      // so the longest one is still read whole.
+                      labelSize: (13.5 * constraints.maxWidth / 350).clamp(
+                        11,
+                        13.5,
+                      ),
                     ),
-                ],
-              );
-            },
+                  ),
+              ],
+            ),
           ),
       ],
     );
@@ -264,69 +257,67 @@ class _QuickAccessCustomizationSheetState
 }
 
 class _QuickAccessTile extends StatelessWidget {
-  const _QuickAccessTile({required this.item});
+  const _QuickAccessTile({required this.item, required this.labelSize});
 
   final HomeFeatureItem item;
+  final double labelSize;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: item.label,
-    excludeSemantics: true,
-    child: InkWell(
+  Widget build(BuildContext context) {
+    final style = HomeStyle.of(context);
+    return Semantics(
+      button: true,
+      label: item.label,
+      excludeSemantics: true,
       onTap: item.onTap,
-      borderRadius: BorderRadius.circular(18),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+      child: InkResponse(
+        onTap: item.onTap,
+        radius: 44,
+        highlightColor: Colors.transparent,
+        splashColor: style.line,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             _QuickAccessIcon(item: item),
-            const SizedBox(height: 8),
-            Text(
-              item.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: context.appColors.textPrimary,
+            const SizedBox(height: 9),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                item.label,
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: style.sans(labelSize),
               ),
             ),
           ],
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _QuickAccessIcon extends StatelessWidget {
-  const _QuickAccessIcon({required this.item, this.size = 56});
+  const _QuickAccessIcon({required this.item, this.size = 58});
 
   final HomeFeatureItem item;
   final double size;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final brightness = Theme.of(context).brightness;
-    final cardSurface = colors.isRafiqi
-        ? brightness == Brightness.light
-              ? AppPalette.rafiqiLightCardSurface
-              : AppPalette.rafiqiDarkCardSurface
-        : colors.surfaceElevated.withValues(alpha: .88);
+    final style = HomeStyle.of(context);
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
-        color: cardSurface,
-        border: Border.all(color: colors.outline.withValues(alpha: .6)),
+        color: style.card,
+        border: style.dark ? Border.all(color: style.line) : null,
+        boxShadow: style.cardShadow,
       ),
       child: item.icon != null
-          ? RafiqiSvgIcon(item.icon!, size: size * .43, color: colors.primary)
-          : Icon(item.fallbackIcon, size: size * .43, color: colors.primary),
+          ? RafiqiSvgIcon(item.icon!, size: size * .41, color: style.text)
+          : Icon(item.fallbackIcon, size: size * .41, color: style.text),
     );
   }
 }

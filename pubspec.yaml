@@ -95,6 +95,7 @@ flutter:
     - assets/fonts/mushaf/
     - assets/image/home/
     - assets/image/home/days/
+    - assets/image/home/dome/
     - assets/branding/
     - assets/image/quran/surah_header.png
     - assets/icons/svg/

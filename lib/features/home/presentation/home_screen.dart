@@ -17,9 +17,15 @@ import 'package:tasbeh/features/home/domain/adhkar_time_period.dart';
 import 'package:tasbeh/features/home/domain/home_feature.dart';
 import 'dart:async';
 
-import 'package:tasbeh/features/home/domain/quran_reading.dart';
 import 'package:tasbeh/features/quran/domain/personal/quran_personal_models.dart';
-import 'package:tasbeh/features/home/presentation/widgets/prayer_header/prayer_header_section.dart';
+import 'package:tasbeh/features/home/presentation/widgets/dome/home_dhikr_card.dart';
+import 'package:tasbeh/features/home/presentation/widgets/dome/home_page.dart';
+import 'package:tasbeh/features/home/presentation/widgets/dome/home_prayer_times.dart';
+import 'package:tasbeh/features/home/presentation/widgets/dome/home_quran_card.dart';
+import 'package:tasbeh/features/home/presentation/widgets/dome/home_style.dart';
+import 'package:tasbeh/features/home/presentation/widgets/dome/home_tiles.dart';
+import 'package:tasbeh/features/home/presentation/widgets/dome/home_top_bar.dart';
+import 'package:tasbeh/features/adhkar_horizon/domain/arabic_text.dart';
 import 'package:tasbeh/features/home/presentation/models/home_feature_item.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_phrase.dart';
 import 'package:tasbeh/features/tasbeeh/data/repositories/tasbeeh_repository.dart';
@@ -32,8 +38,6 @@ import 'package:tasbeh/shared/widgets/rafiqi_svg_icon.dart';
 part '../../daily_wird/presentation/widgets/add_daily_task_sheet.dart';
 part 'widgets/daily_wird_section.dart';
 part 'widgets/dhikr_of_the_day.dart';
-part 'widgets/home_hero.dart';
-part 'widgets/home_quran_section.dart';
 part 'widgets/home_quick_access.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -48,6 +52,8 @@ class HomeScreen extends StatefulWidget {
     this.onOpenQuran,
     this.availableFeatures = const [],
     this.quickAccess,
+    this.revealed,
+    this.bottomInset = 40,
     super.key,
   });
   final VoidCallback onOpenTasbeeh;
@@ -60,6 +66,12 @@ class HomeScreen extends StatefulWidget {
   final Future<void> Function(QuranReadingPosition? position)? onOpenQuran;
   final List<HomeFeatureItem> availableFeatures;
   final QuickAccessPreferencesRepository? quickAccess;
+
+  /// True once the start-up intro lets Home be seen; null when there is none.
+  final ValueListenable<bool>? revealed;
+
+  /// Room for the bottom bar and the player, which are drawn over the page.
+  final double bottomInset;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -219,40 +231,81 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     await widget.onOpenQuran?.call(position);
   }
 
+  String _adhkarDetail(AdhkarProgressSummary? progress, bool complete) {
+    if (complete) return 'تمت اليوم';
+    if (progress == null) return '';
+    return progress.hasProgress
+        ? '${progress.completedSteps} من ${progress.totalSteps}'
+        : ArabicText.adhkar(progress.totalSteps);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final currentPeriod = AdhkarTimePeriod.now();
-    return SafeArea(
-      bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 40),
-        children: [
-          PrayerHeaderSection(
-            data: HomePrayerMockData.header,
-            onSettingsTap: widget.onOpenMore ?? _showComingSoon,
-            onPrayerTimesTap: widget.onOpenPrayerTimes ?? _showComingSoon,
-            onQiblaTap: _showComingSoon,
-          ),
-          const SizedBox(height: 18),
-          _ContinueQuranCard(
-            onContinue: _openQuranPosition,
-            onStart: () => widget.onOpenQuran?.call(null),
-          ),
-          const SizedBox(height: 20),
-          _MorningHero(
-            categoryId: currentPeriod.categoryId,
-            complete: _completedIds.contains(currentPeriod.dailyTaskId),
-            progress: _adhkarProgress[currentPeriod.categoryId],
-            onOpen: _openHeroAdhkar,
-          ),
-          const SizedBox(height: 20),
-          _QuickAccessSection(
-            items: widget.availableFeatures,
-            selectedFeatures: _quickAccess.features,
-            onSave: _quickAccess.setFeatures,
-          ),
-        ],
+    const header = HomePrayerMockData.header;
+    final period = AdhkarTimePeriod.now();
+    final wird = widget.availableFeatures
+        .where((item) => item.feature == HomeFeature.dailyWird)
+        .firstOrNull;
+    final tasks = _store.initialized ? _store.tasks.length : 0;
+    final done = _completedIds.length.clamp(0, tasks);
+    return HomePage(
+      revealed: widget.revealed,
+      bottomInset: widget.bottomInset,
+      // The stretched form (العصـــــر) belongs to the old type.
+      prayerName: header.currentPrayerName.replaceAll('ـ', ''),
+      remainingLabel: header.remainingLabel,
+      topBar: HomeTopBar(
+        weekday: header.weekday,
+        hijriDate: header.hijriDate,
+        onSettingsTap: widget.onOpenMore ?? _showComingSoon,
       ),
+      times: HomePrayerTimes(
+        times: header.prayerTimes,
+        onTap: widget.onOpenPrayerTimes ?? _showComingSoon,
+      ),
+      cards: [
+        HomeQuranCard(
+          onContinue: _openQuranPosition,
+          onStart: () => widget.onOpenQuran?.call(null),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: HomeTile(
+                mark: HomePlanet(categoryId: period.categoryId),
+                title: switch (period) {
+                  AdhkarTimePeriod.morning => 'أذكار الصباح',
+                  AdhkarTimePeriod.evening => 'أذكار المساء',
+                },
+                detail: _adhkarDetail(
+                  _adhkarProgress[period.categoryId],
+                  _completedIds.contains(period.dailyTaskId),
+                ),
+                onTap: () => _openHeroAdhkar(period.categoryId),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: HomeTile(
+                mark: HomeProgressRing(progress: tasks == 0 ? 0 : done / tasks),
+                title: 'ورد اليوم',
+                detail: !_store.initialized
+                    ? ''
+                    : tasks == 0
+                    ? 'أضف وردك الأول'
+                    : '$done من $tasks',
+                onTap: wird?.onTap,
+              ),
+            ),
+          ],
+        ),
+        const HomeDhikrCard(),
+        _QuickAccessSection(
+          items: widget.availableFeatures,
+          selectedFeatures: _quickAccess.features,
+          onSave: _quickAccess.setFeatures,
+        ),
+      ],
     );
   }
 }

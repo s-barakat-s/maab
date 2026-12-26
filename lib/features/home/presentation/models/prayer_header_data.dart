@@ -36,6 +36,7 @@ class PrayerHeaderData {
     required this.qiblaActionLabel,
     required this.prayerTimes,
     this.hijriMonth,
+    this.remainingLabel,
   });
 
   final String hijriDate;
@@ -48,4 +49,8 @@ class PrayerHeaderData {
   final String prayerTimesActionLabel;
   final String qiblaActionLabel;
   final List<PrayerTimeData> prayerTimes;
+
+  /// Time left for the next prayer, e.g. "المغرب بعد ساعة و12 دقيقة".
+  /// Home leaves the line out while it is null.
+  final String? remainingLabel;
 }

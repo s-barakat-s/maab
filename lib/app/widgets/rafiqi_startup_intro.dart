@@ -7,6 +7,10 @@ class RafiqiStartupIntro extends StatefulWidget {
 
   final Widget child;
 
+  /// True from the moment the splash starts to clear, for pages that open
+  /// with an animation of their own.
+  static final revealed = ValueNotifier<bool>(false);
+
   @override
   State<RafiqiStartupIntro> createState() => _RafiqiStartupIntroState();
 }
@@ -43,6 +47,7 @@ class _RafiqiStartupIntroState extends State<RafiqiStartupIntro> {
     Future<void>.delayed(_holdDuration, () {
       if (!mounted) return;
       setState(() => _isExiting = true);
+      RafiqiStartupIntro.revealed.value = true;
       Future<void>.delayed(_exitDuration, () {
         if (!mounted) return;
         setState(() => _isVisible = false);
