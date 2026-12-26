@@ -10,6 +10,7 @@ import 'package:tasbeh/features/adhkar/domain/entities/adhkar_progress.dart';
 import 'package:tasbeh/features/adhkar/data/repositories/adhkar_local_repository.dart';
 import 'package:tasbeh/features/daily_wird/data/repositories/daily_wird_repository.dart';
 import 'package:tasbeh/features/daily_wird/domain/entities/daily_wird.dart';
+import 'package:tasbeh/features/daily_wird/presentation/widgets/daily_wird_view.dart';
 import 'package:tasbeh/features/home/data/repositories/daily_dhikr_repository.dart';
 import 'package:tasbeh/features/home/data/repositories/quick_access_preferences_repository.dart';
 import 'package:tasbeh/features/home/data/home_prayer_mock_data.dart';
@@ -31,7 +32,7 @@ import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_phrase.dart';
 import 'package:tasbeh/features/tasbeeh/data/repositories/tasbeeh_repository.dart';
 import 'package:tasbeh/features/tasbeeh/domain/models/tasbeeh_task_context.dart';
 import 'package:tasbeh/features/tasbeeh/presentation/screens/tasbeeh_task_session_screen.dart';
-import 'package:tasbeh/shared/widgets/app_glass_surface.dart';
+import 'package:tasbeh/shared/horizon/horizon_palette.dart';
 import 'package:tasbeh/shared/widgets/app_theme_artwork.dart';
 import 'package:tasbeh/shared/widgets/rafiqi_svg_icon.dart';
 
