@@ -80,11 +80,35 @@ class MainShellScreen extends StatefulWidget {
 }
 
 class _MainShellScreenState extends State<MainShellScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   /// Application-scoped Tasbeeh authority (Phase 2A). The shell no longer
   /// creates or disposes its own controller; the scope outlives every route.
   TasbeehController get _tasbeeh => TasbeehAppScope.controller;
+
+  /// The page of everything keeps its place after the pages of the bar.
+  static const _everythingTab = 4;
   int _tabIndex = 0;
+
+  /// The page before leaves softly, then the chosen one comes up.
+  late final _arrival =
+      AnimationController(
+        vsync: this,
+        duration: const Duration(milliseconds: 320),
+        value: 1,
+      )..addStatusListener((status) {
+        if (status.isCompleted) setState(() => _leavingTab = null);
+      });
+  // One after the other, so the words of two pages never cross.
+  late final _leaving = _arrival.drive(
+    Tween(
+      begin: 1.0,
+      end: 0.0,
+    ).chain(CurveTween(curve: const Interval(0, .36, curve: Curves.easeOut))),
+  );
+  late final _arriving = _arrival.drive(
+    CurveTween(curve: const Interval(.3, 1, curve: Curves.easeOutCubic)),
+  );
+  int? _leavingTab;
   bool _tasbeehInitialized = false;
   final _visitedTabs = <int>{0};
   int _homeRefreshGeneration = 0;
@@ -130,6 +154,10 @@ class _MainShellScreenState extends State<MainShellScreen>
     if (index == 2 && _tabIndex != 2) {
       QuranPerformanceTrace.beginIndex('quran-tab-selected');
       QuranPerformanceTrace.index('navigation-request');
+    }
+    if (index != _tabIndex && !MediaQuery.disableAnimationsOf(context)) {
+      _leavingTab = _tabIndex;
+      _arrival.forward(from: 0);
     }
     setState(() {
       if (index == 0 && _tabIndex != 0) _homeRefreshGeneration++;
@@ -249,6 +277,7 @@ class _MainShellScreenState extends State<MainShellScreen>
 
   @override
   void dispose() {
+    _arrival.dispose();
     _quickAccess.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -494,7 +523,7 @@ class _MainShellScreenState extends State<MainShellScreen>
         onOpenAdhkar: _openAdhkarReader,
         onOpenJourney: _openJourney,
         onOpenPrayerTimes: () => _selectTab(3),
-        onOpenMore: () => _selectTab(4),
+        onOpenMore: () => _selectTab(_everythingTab),
         onOpenRadio: _openRadio,
         onOpenQuran: _openQuran,
         availableFeatures: featureItems,
@@ -570,15 +599,27 @@ class _MainShellScreenState extends State<MainShellScreen>
                 child: Column(
                   children: [
                     Expanded(
-                      child: IndexedStack(
-                        index: _tabIndex,
+                      child: Stack(
+                        fit: StackFit.expand,
                         children: [
                           for (var index = 0; index < pages.length; index++)
-                            TickerMode(
-                              enabled: index == _tabIndex,
-                              child: _visitedTabs.contains(index)
-                                  ? pages[index]
-                                  : const SizedBox.shrink(),
+                            Offstage(
+                              offstage:
+                                  index != _tabIndex && index != _leavingTab,
+                              child: TickerMode(
+                                enabled: index == _tabIndex,
+                                child: IgnorePointer(
+                                  ignoring: index != _tabIndex,
+                                  child: FadeTransition(
+                                    opacity: index == _tabIndex
+                                        ? _arriving
+                                        : _leaving,
+                                    child: _visitedTabs.contains(index)
+                                        ? pages[index]
+                                        : const SizedBox.shrink(),
+                                  ),
+                                ),
+                              ),
                             ),
                         ],
                       ),
@@ -607,8 +648,14 @@ class _MainShellScreenState extends State<MainShellScreen>
                       curve: Curves.easeInOutCubic,
                       offset: _navBarHidden ? const Offset(0, 2) : Offset.zero,
                       child: AppBottomNavBar(
-                        currentIndex: _tabIndex,
-                        onChanged: _selectTab,
+                        // The page of everything opens from Home.
+                        currentIndex: _tabIndex == _everythingTab
+                            ? null
+                            : _tabIndex,
+                        onChanged: (index) =>
+                            index == AppBottomNavBar.radioIndex
+                            ? _openRadio()
+                            : _selectTab(index),
                       ),
                     ),
                   ),
