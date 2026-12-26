@@ -219,7 +219,7 @@ void main() {
       await tester.pumpWidget(buildScreen(activation: 0));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('ختمة جديدة'), findsOneWidget);
+      expect(find.text('خطة الختمة'), findsOneWidget);
 
       await tester.runAsync(() async {
         await externalStore.createKhatmah();
@@ -228,13 +228,15 @@ void main() {
 
       await tester.pumpWidget(buildScreen(activation: 1));
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
 
       // The revisited screen shows the externally created khatmah with its
       // own next uncompleted page.
-      expect(find.text('الصفحة ١'), findsOneWidget);
-      expect(find.text('ختمة القرآن'), findsOneWidget);
-      expect(find.text('ختمة جديدة'), findsNothing);
+      expect(find.text('وصلت إلى صفحة'), findsOneWidget);
+      expect(find.text('1'), findsWidgets);
+      expect(find.text('خطة الختمة'), findsNothing);
       expect(tester.takeException(), isNull);
 
       await tester.runAsync(() async {

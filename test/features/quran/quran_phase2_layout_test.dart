@@ -80,8 +80,10 @@ void main() {
       ),
     );
 
-    expect(find.text('الختمة القرآنية'), findsOneWidget);
-    expect(find.text('ختمة جديدة').hitTestable(), findsOneWidget);
+    await _settle(tester);
+    expect(find.text('خطة الختمة'), findsOneWidget);
+    expect(find.text('ستختم يوم'), findsOneWidget);
+    expect(find.text('ابدأ').hitTestable(), findsOneWidget);
     _expectNoFrameworkException(tester);
   });
 
@@ -108,11 +110,11 @@ void main() {
       ),
     );
 
-    expect(find.text('الصفحة ٣'), findsOneWidget);
-    // The duplicate «متابعة القراءة» text button was removed by the K3
-    // hero-card layout; the card tap itself opens the page.
-    expect(find.text('الصفحة التالية في ختمتك'), findsOneWidget);
-    expect(find.text('تمت قراءة الصفحة').hitTestable(), findsOneWidget);
+    await _settle(tester);
+    expect(find.text('وصلت إلى صفحة'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('أكمل القراءة').hitTestable(), findsOneWidget);
+    expect(find.text('سجّل ما قرأته').hitTestable(), findsOneWidget);
     _expectNoFrameworkException(tester);
   });
 
@@ -145,36 +147,37 @@ void main() {
         },
       ),
     );
-    for (var attempt = 0; attempt < 40; attempt++) {
-      if (find.text('تمت قراءة الصفحة').evaluate().isNotEmpty) break;
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    // The card shows the khatmah's own next uncompleted page (1), not the
-    // Last Read page (3), which appears only in its separate secondary row.
-    expect(find.text('الصفحة ١'), findsOneWidget);
-    expect(
-      find.text('آخر موضع قراءة: صفحة ٣'),
-      findsOneWidget,
-    );
-    expect(find.text('تمت قراءة الصفحة'), findsOneWidget);
+    await _settle(tester);
+    // The page shows the khatmah's own next uncompleted page (1), not the
+    // Last Read page (3).
+    expect(find.text('وصلت إلى صفحة'), findsOneWidget);
+    expect(find.text('1'), findsOneWidget);
 
-    await tester.tap(find.text('تمت قراءة الصفحة'));
-    for (var attempt = 0; attempt < 20; attempt++) {
-      await tester.pump(const Duration(milliseconds: 50));
-      if (find.text('الصفحة ٢').evaluate().isNotEmpty) break;
+    await tester.tap(find.text('سجّل ما قرأته'));
+    await _settle(tester);
+    // The reader stopped at page 3: that is only the suggested answer.
+    expect(find.text('3 صفحات'), findsOneWidget);
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.byTooltip('صفحة أقل'));
+      await _settle(tester);
     }
+    await tester.tap(find.text('سجّل القراءة'));
+    await _settle(tester);
 
     // Confirming marks the khatmah's page and advances the khatmah to its
     // next uncompleted page.
-    expect(find.text('الصفحة ٢'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
     expect(persistedPage, 1);
     expect(completed, isTrue);
-    expect(
-      find.text('آخر موضع قراءة: صفحة ٣'),
-      findsOneWidget,
-    );
     _expectNoFrameworkException(tester);
   });
+}
+
+/// The page never rests in a fixed number of frames; it is pumped by time.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 40; i++) {
+    await tester.pump(const Duration(milliseconds: 40));
+  }
 }
 
 Future<void> _pumpAtSize(
