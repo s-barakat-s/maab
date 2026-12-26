@@ -1292,18 +1292,21 @@ class _AyahWordsTextState extends State<_AyahWordsText> {
     final spans = <TextSpan>[];
     final underlineRanges = <TextRange>[];
     var textOffset = 0;
+    var wordNumber = 0;
     for (var index = 0; index < words.length; index++) {
-      final wordNumber = index + 1;
       final word = words[index];
+      // Marks between the words are shown but not counted.
+      final counted = OfflineSerajMeaningsRepository.isAyahWord(word);
+      if (counted) wordNumber++;
       final startOffset = textOffset;
       final endOffset = startOffset + word.length;
-      final match = widget.enabled ? _matches[wordNumber] : null;
+      final number = wordNumber;
+      final match = widget.enabled && counted ? _matches[number] : null;
       GestureRecognizer? recognizer;
       if (match != null) {
         underlineRanges.add(TextRange(start: startOffset, end: endOffset));
         final tap = TapGestureRecognizer()
-          ..onTap = () =>
-              _togglePopup(wordNumber, startOffset, endOffset, match);
+          ..onTap = () => _togglePopup(number, startOffset, endOffset, match);
         _recognizers.add(tap);
         recognizer = tap;
       }

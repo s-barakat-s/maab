@@ -4,6 +4,7 @@ import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/translation/quran_translation_controller.dart';
 import 'package:tasbeh/features/quran/domain/translations/quran_translation.dart';
 import 'package:tasbeh/features/quran/domain/translations/quran_translation_catalog.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_style.dart';
 
 const quranTranslationSelectionKey = 'quran.translation.selected_key';
 
@@ -73,11 +74,8 @@ Future<QuranTranslationController?> chooseQuranTranslation(
     final prefs = await SharedPreferences.getInstance();
     await Future.wait(controllers.map((controller) => controller.initialize()));
     if (!context.mounted) return null;
-    final selected = await showModalBottomSheet<QuranTranslationController>(
+    final selected = await showQuranSheet<QuranTranslationController>(
       context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      useSafeArea: true,
       builder: (context) => Directionality(
         textDirection: TextDirection.rtl,
         child: ListView(
@@ -138,10 +136,8 @@ Future<bool> showQuranTranslationDownloadSheet(
   await controller.initialize();
   if (!context.mounted) return false;
   if (controller.isInstalled) return true;
-  return await showModalBottomSheet<bool>(
+  return await showQuranSheet<bool>(
         context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
         builder: (_) => _QuranTranslationDownloadSheet(controller: controller),
       ) ??
       false;

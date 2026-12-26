@@ -3,6 +3,7 @@ import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/domain/annotations/quran_annotation.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_style.dart';
 import 'package:tasbeh/features/quran/presentation/uthmanic_ayah_text.dart';
 
 @immutable
@@ -28,11 +29,8 @@ Future<QuranAyahAnnotationEdit?> showQuranAyahAnnotationSheet(
   bool mixedInitialColors = false,
   String? initialNote,
   double initialOpacity = .32,
-}) => showModalBottomSheet<QuranAyahAnnotationEdit>(
+}) => showQuranSheet<QuranAyahAnnotationEdit>(
   context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  backgroundColor: Theme.of(context).colorScheme.surface,
   builder: (_) => _QuranAyahAnnotationSheet(
     ayahs: ayahs,
     surahNames: surahNames,
@@ -178,25 +176,10 @@ final class _QuranAyahAnnotationSheetState
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 10, 12, 6),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'ملاحظة وتمييز',
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(
-                                  fontFamily: AppFonts.thmanyahSans,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'إغلاق',
-                          onPressed: _requestClose,
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                      ],
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 4),
+                    child: QuranSheetHeader(
+                      title: 'ملاحظة وتمييز',
+                      onClose: _requestClose,
                     ),
                   ),
                   Flexible(

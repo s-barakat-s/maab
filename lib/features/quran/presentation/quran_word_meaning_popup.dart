@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:tasbeh/core/theme/app_theme.dart';
+import 'package:tasbeh/core/formatting/arabic_numerals.dart';
 import 'package:tasbeh/features/quran/application/meanings/offline_seraj_meanings.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_style.dart';
 
 final class QuranMeaningSelectionController extends ValueNotifier<WordKey?> {
   QuranMeaningSelectionController() : super(null);
@@ -16,20 +17,49 @@ final class QuranMeaningSelectionController extends ValueNotifier<WordKey?> {
     return true;
   }
 
+  /// Moves straight to another meaning, from the arrows of the open card.
+  void select(WordKey word) => value = word;
+
   void dismiss() {
     if (value != null) value = null;
   }
 }
 
+/// Where the open meaning sits among the meanings of its page.
+@immutable
+final class QuranMeaningSteps {
+  const QuranMeaningSteps({
+    required this.position,
+    required this.total,
+    this.onPrevious,
+    this.onNext,
+  });
+
+  final int position;
+  final int total;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+}
+
 final class QuranWordMeaningPopupCard extends StatelessWidget {
-  const QuranWordMeaningPopupCard({required this.match, super.key});
+  const QuranWordMeaningPopupCard({
+    required this.match,
+    this.steps,
+    this.showSourceText = true,
+    super.key,
+  });
 
   final QuranWordMeaningMatch match;
+  final QuranMeaningSteps? steps;
+
+  /// False where the word itself stays lit on the page behind the card.
+  final bool showSourceText;
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final cream = colors.onPrimary;
+    final style = QuranReadingStyle.of(context);
+    final foreground = style.onBubble;
+    final steps = this.steps;
     return Semantics(
       container: true,
       liveRegion: true,
@@ -38,55 +68,117 @@ final class QuranWordMeaningPopupCard extends StatelessWidget {
           'المصدر ${OfflineSerajMeaningsRepository.sourceAttribution}',
       child: Material(
         key: const ValueKey('quran-word-meaning-popup'),
-        color: colors.primary,
-        elevation: 8,
-        shadowColor: Colors.black45,
-        borderRadius: BorderRadius.circular(16),
+        color: style.bubble,
+        elevation: 10,
+        shadowColor: Colors.black54,
+        borderRadius: BorderRadius.circular(24),
         clipBehavior: Clip.antiAlias,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(16, 13, 16, 11),
-          child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text.rich(
-                  TextSpan(
-                    children: [
-                      TextSpan(
-                        text: '${match.entry.sourceText}: ',
-                        style: const TextStyle(fontWeight: FontWeight.w800),
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 4),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        if (showSourceText)
+                          TextSpan(
+                            text: '${match.entry.sourceText}: ',
+                            style: const TextStyle(fontWeight: FontWeight.w500),
+                          ),
+                        TextSpan(text: match.entry.meaning),
+                      ],
+                    ),
+                    textAlign: TextAlign.center,
+                    style: style.title(18, color: foreground),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 2, 12, 11),
+                child: Row(
+                  children: [
+                    if (steps != null)
+                      _MeaningStepButton(
+                        key: const ValueKey('quran-meaning-previous'),
+                        label: 'المعنى السابق',
+                        glyph: QuranGlyph.back,
+                        onPressed: steps.onPrevious,
                       ),
-                      TextSpan(text: match.entry.meaning),
-                    ],
-                  ),
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                    fontFamily: AppFonts.thmanyahSans,
-                    fontSize: 16,
-                    height: 1.65,
-                    color: cream,
-                  ),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (steps != null)
+                            Text(
+                              'المعنى '
+                              '${ArabicNumerals.integer(steps.position)} من '
+                              '${ArabicNumerals.integer(steps.total)}',
+                              maxLines: 1,
+                              style: style.sans(
+                                12,
+                                color: foreground.withValues(alpha: .78),
+                              ),
+                            ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              OfflineSerajMeaningsRepository.sourceAttribution,
+                              maxLines: 1,
+                              style: style.sans(
+                                9.5,
+                                color: foreground.withValues(alpha: .62),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (steps != null)
+                      _MeaningStepButton(
+                        key: const ValueKey('quran-meaning-next'),
+                        label: 'المعنى التالي',
+                        glyph: QuranGlyph.chevron,
+                        onPressed: steps.onNext,
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 6),
-                Text(
-                  OfflineSerajMeaningsRepository.sourceAttribution,
-                  textAlign: TextAlign.right,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: AppFonts.thmanyahSans,
-                    fontSize: 10.5,
-                    height: 1.4,
-                    color: cream.withValues(alpha: .72),
-                  ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+  }
+}
+
+final class _MeaningStepButton extends StatelessWidget {
+  const _MeaningStepButton({
+    required this.label,
+    required this.glyph,
+    required this.onPressed,
+    super.key,
+  });
+
+  final String label;
+  final QuranGlyph glyph;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final foreground = QuranReadingStyle.of(context).onBubble;
+    return QuranRoundButton(
+      glyph: glyph,
+      label: label,
+      size: 40,
+      iconSize: 17,
+      color: foreground,
+      background: foreground.withValues(alpha: .09),
+      onPressed: onPressed,
     );
   }
 }
@@ -100,7 +192,7 @@ final class QuranMeaningPointer extends StatelessWidget {
   Widget build(BuildContext context) => CustomPaint(
     size: const Size(18, 9),
     painter: _MeaningPointerPainter(
-      color: context.appColors.primary,
+      color: QuranReadingStyle.of(context).bubble,
       pointsUp: pointsUp,
     ),
   );
@@ -110,12 +202,16 @@ final class QuranAnchoredMeaningPopup extends StatelessWidget {
   const QuranAnchoredMeaningPopup({
     required this.anchorRect,
     required this.match,
+    this.steps,
+    this.showSourceText = true,
     this.onTapOutside,
     super.key,
   });
 
   final Rect anchorRect;
   final QuranWordMeaningMatch match;
+  final QuranMeaningSteps? steps;
+  final bool showSourceText;
   final VoidCallback? onTapOutside;
 
   @override
@@ -132,16 +228,20 @@ final class QuranAnchoredMeaningPopup extends StatelessWidget {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {},
-            child: QuranWordMeaningPopupCard(match: match),
+            child: QuranWordMeaningPopupCard(
+              match: match,
+              steps: steps,
+              showSourceText: showSourceText,
+            ),
           ),
         ),
         LayoutId(
           id: _MeaningLayoutId.pointerUp,
-          child: QuranMeaningPointer(pointsUp: true),
+          child: const QuranMeaningPointer(pointsUp: true),
         ),
         LayoutId(
           id: _MeaningLayoutId.pointerDown,
-          child: QuranMeaningPointer(pointsUp: false),
+          child: const QuranMeaningPointer(pointsUp: false),
         ),
       ],
     ),
@@ -159,13 +259,13 @@ final class _AnchoredMeaningLayoutDelegate extends MultiChildLayoutDelegate {
   @override
   void performLayout(Size size) {
     const edge = 12.0;
-    const gap = 10.0;
+    const gap = 12.0;
     const pointerSize = Size(18, 9);
     final safeLeft = safeInsets.left + edge;
     final safeTop = safeInsets.top + edge;
     final safeRight = size.width - safeInsets.right - edge;
     final safeBottom = size.height - safeInsets.bottom - edge;
-    final maxCardWidth = (safeRight - safeLeft).clamp(0.0, 320.0);
+    final maxCardWidth = (safeRight - safeLeft).clamp(0.0, 300.0);
     final availableCardHeight = (safeBottom - safeTop).clamp(0.0, 230.0);
     final maxCardHeight = (size.height * .34).clamp(0.0, availableCardHeight);
     final cardSize = layoutChild(
@@ -198,21 +298,21 @@ final class _AnchoredMeaningLayoutDelegate extends MultiChildLayoutDelegate {
     positionChild(_MeaningLayoutId.card, Offset(left, top));
 
     final pointerLeft = (anchorRect.center.dx - pointerSize.width / 2).clamp(
-      left + 14,
-      left + cardSize.width - pointerSize.width - 14,
+      left + 20,
+      left + cardSize.width - pointerSize.width - 20,
     );
     if (placeAbove) {
       positionChild(
         _MeaningLayoutId.pointerDown,
         Offset(pointerLeft, top + cardSize.height - 1),
       );
-      positionChild(_MeaningLayoutId.pointerUp, Offset(-100, -100));
+      positionChild(_MeaningLayoutId.pointerUp, const Offset(-100, -100));
     } else {
       positionChild(
         _MeaningLayoutId.pointerUp,
         Offset(pointerLeft, top - pointerSize.height + 1),
       );
-      positionChild(_MeaningLayoutId.pointerDown, Offset(-100, -100));
+      positionChild(_MeaningLayoutId.pointerDown, const Offset(-100, -100));
     }
   }
 
@@ -233,14 +333,19 @@ final class _MeaningPointerPainter extends CustomPainter {
     final path = Path();
     if (pointsUp) {
       path
-        ..moveTo(size.width / 2, 0)
-        ..lineTo(size.width, size.height)
-        ..lineTo(0, size.height);
+        ..moveTo(0, size.height)
+        ..quadraticBezierTo(size.width * .36, size.height, size.width / 2, 0)
+        ..quadraticBezierTo(
+          size.width * .64,
+          size.height,
+          size.width,
+          size.height,
+        );
     } else {
       path
         ..moveTo(0, 0)
-        ..lineTo(size.width, 0)
-        ..lineTo(size.width / 2, size.height);
+        ..quadraticBezierTo(size.width * .36, 0, size.width / 2, size.height)
+        ..quadraticBezierTo(size.width * .64, 0, size.width, 0);
     }
     path.close();
     canvas.drawPath(path, Paint()..color = color);

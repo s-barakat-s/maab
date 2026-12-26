@@ -4,6 +4,7 @@ import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/core/theme/rafiqi_palette.dart';
 import 'package:tasbeh/features/quran/application/meanings/offline_seraj_meanings.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_style.dart';
 import 'package:tasbeh/features/quran/presentation/quran_word_meaning_popup.dart';
 
 void main() {
@@ -127,14 +128,10 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('dark theme keeps forest-green and cream popup contrast', (
+  testWidgets('dark theme keeps cream popup and forest-green ink', (
     tester,
   ) async {
     await _pumpPopup(tester, brightness: Brightness.dark);
-    final expectedColors = buildRafiqiTheme(
-      palette: RafiqiPalette.rafiqi,
-      brightness: Brightness.dark,
-    ).extension<AppColors>()!;
     final cardFinder = find.byKey(
       const ValueKey('quran-word-meaning-popup'),
     );
@@ -145,8 +142,10 @@ void main() {
         )
         .firstWhere((widget) => widget.text.toPlainText().contains('نُعَاسٌ'));
 
-    expect(card.color, expectedColors.primary);
-    expect(meaningText.text.style?.color, expectedColors.onPrimary);
+    final style = QuranReadingStyle.of(tester.element(cardFinder));
+    expect(style.dark, isTrue);
+    expect(card.color, style.bubble);
+    expect(meaningText.text.style?.color, style.onBubble);
   });
 }
 

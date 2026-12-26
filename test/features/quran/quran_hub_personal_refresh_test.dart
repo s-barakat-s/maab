@@ -73,11 +73,16 @@ void main() {
       await tester.pumpWidget(buildHub());
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
-      expect(find.text('الفاتحة'), findsWidgets);
+      expect(find.byKey(const ValueKey('quran-surah-1')), findsOneWidget);
 
       QuranReflectionsScreen notesScreen() => tester.widget(
         find.byType(QuranReflectionsScreen),
       );
+
+      // The reader's own tabs live together under one section.
+      await tester.tap(find.text('علاماتي'));
+      await tester.pump();
+      expect(find.byType(QuranReflectionsScreen), findsNothing);
 
       // First visit constructs the notes screen with its first token.
       await tester.tap(find.text('الملاحظات'));
@@ -90,10 +95,11 @@ void main() {
       expect(notesScreen().activation, 2);
 
       // Switching to the Surah index tab never bumps personal tokens, so
-      // exactly one further bump comes from the return visit.
+      // exactly one further bump comes from the return visit, which lands on
+      // the tab that was left.
       await tester.tap(find.text('السور'));
       await tester.pump();
-      await tester.tap(find.text('الملاحظات'));
+      await tester.tap(find.text('علاماتي'));
       await tester.pump();
       expect(notesScreen().activation, 3);
 
@@ -112,7 +118,7 @@ void main() {
         tester.widget<QuranSavedItemsScreen>(
           find.byType(QuranSavedItemsScreen),
         ).activation,
-        1,
+        2,
       );
       expect(tester.takeException(), isNull);
     },

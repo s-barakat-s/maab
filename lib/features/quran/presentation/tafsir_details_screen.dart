@@ -11,6 +11,7 @@ import 'package:tasbeh/features/quran/domain/tafsir/quran_tafsir_pack.dart';
 import 'package:tasbeh/features/quran/domain/models/ayah_key.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/repositories/quran_repository.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_style.dart';
 import 'package:tasbeh/features/quran/presentation/uthmanic_ayah_text.dart';
 import 'package:tasbeh/features/quran/presentation/quran_reading_source_selector.dart';
 import 'package:tasbeh/features/quran/presentation/tafsir_reading_text.dart';
@@ -355,7 +356,7 @@ final class _TafsirHeader extends StatelessWidget {
         IconButton(
           onPressed: onBack,
           tooltip: 'رجوع',
-          icon: const Icon(Icons.arrow_forward_rounded),
+          icon: const Icon(Icons.arrow_back_rounded),
         ),
         Expanded(
           child: Text(
@@ -583,10 +584,8 @@ Future<void> _showTafsirSelector(
   BuildContext context, {
   required QuranTafsirPacks packs,
   required VoidCallback onSelectionChanged,
-}) => showModalBottomSheet<void>(
+}) => showQuranSheet<void>(
   context: context,
-  showDragHandle: true,
-  isScrollControlled: true,
   builder: (context) => SafeArea(
     top: false,
     child: AnimatedBuilder(

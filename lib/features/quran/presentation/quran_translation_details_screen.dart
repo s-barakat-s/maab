@@ -319,7 +319,7 @@ final class _TranslationHeader extends StatelessWidget {
         IconButton(
           onPressed: onBack,
           tooltip: 'رجوع',
-          icon: const Icon(Icons.arrow_forward_rounded),
+          icon: const Icon(Icons.arrow_back_rounded),
         ),
         Expanded(
           child: Text(

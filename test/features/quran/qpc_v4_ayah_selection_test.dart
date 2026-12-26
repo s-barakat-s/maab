@@ -63,7 +63,7 @@ void main() {
     expect(transform.toCanonical(transform.toScreen(canonical)), canonical);
   });
 
-  test('meaning underline geometry resolves a complete phrase atomically', () {
+  test('meaning wash resolves a complete phrase as one patch', () {
     final geometry = QpcPageGeometry(
       pageNumber: 1,
       imageWidth: 1074,
@@ -85,17 +85,29 @@ void main() {
       endWord: 2,
     );
 
-    final underlineYs = resolveSafeMeaningUnderlineYs(
+    final words = resolveMeaningWords(
       geometry,
       const AyahKey(1, 1),
       match,
     );
 
-    expect(underlineYs.keys, {WordKey(1, 1, 1), WordKey(1, 1, 2)});
-    expect(underlineYs.values, everyElement(552.5));
+    expect(words, {WordKey(1, 1, 1), WordKey(1, 1, 2)});
+    final washes = meaningWashRects(
+      geometry.wordRegions,
+      words,
+      QpcPageTransform.fit(
+        sourceRect: const Rect.fromLTWH(0, 0, 1074, 1944),
+        viewportRect: const Rect.fromLTWH(0, 0, 1074, 1944),
+        nonUniform: true,
+      ),
+    );
+    // One patch, holding every letter of the phrase with room for its marks.
+    expect(washes, hasLength(1));
+    expect(washes.single.contains(const Offset(391, 501)), isTrue);
+    expect(washes.single.contains(const Offset(589, 549)), isTrue);
   });
 
-  test('meaning underline geometry omits a phrase with a missing word', () {
+  test('meaning wash omits a phrase with a missing word', () {
     final geometry = QpcPageGeometry(
       pageNumber: 1,
       imageWidth: 1074,
@@ -116,13 +128,33 @@ void main() {
       endWord: 2,
     );
 
-    final underlineYs = resolveSafeMeaningUnderlineYs(
+    final words = resolveMeaningWords(
       geometry,
       const AyahKey(1, 1),
       match,
     );
 
-    expect(underlineYs, isEmpty);
+    expect(words, isEmpty);
+  });
+
+  test('the quarter mark that opens an ayah is not counted as a word', () {
+    const ayah = QuranAyah(
+      key: AyahKey(18, 32),
+      globalIndex: 1,
+      textUthmani: '\u06DE وَٱضْرِبْ لَهُم جَنَّتَيْنِ',
+    );
+    final words = OfflineSerajMeaningsRepository.splitAyahWords(
+      ayah.textUthmani,
+    ).where(OfflineSerajMeaningsRepository.isAyahWord).toList();
+    final match = OfflineSerajMeaningsRepository.matchEntries(const [
+      QuranWordMeaningEntry(
+        sourceText: 'جَنَّتَيْنِ',
+        meaning: 'حَدِيقَتَيْنِ',
+      ),
+    ], words).single;
+
+    expect(words, hasLength(3));
+    expect(match.startWord, 3);
   });
 
   testWidgets(

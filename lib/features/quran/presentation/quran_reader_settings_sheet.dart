@@ -3,19 +3,19 @@ import 'package:tasbeh/core/theme/app_theme.dart';
 import 'package:tasbeh/features/quran/application/translation/quran_translation_controller.dart';
 import 'package:tasbeh/features/quran/audio/application/quran_audio_runtime.dart';
 import 'package:tasbeh/features/quran/audio/domain/quran_audio_recording.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_style.dart';
+import 'package:tasbeh/features/settings/data/repositories/app_preferences_repository.dart';
 
 Future<void> showQuranReciterSelectionSheet(
   BuildContext context,
   QuranAudioRuntime runtime, {
   VoidCallback? onOpenReaderSettings,
-}) => showModalBottomSheet<void>(
+}) => showQuranSheet<void>(
   context: context,
-  useSafeArea: true,
-  showDragHandle: true,
   builder: (context) => Directionality(
     textDirection: TextDirection.rtl,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -26,9 +26,9 @@ Future<void> showQuranReciterSelectionSheet(
             ListTile(
               key: ValueKey('quran-reciter-${reciter.editionId}'),
               title: Text(reciter.nameArabic),
-              leading: const Icon(Icons.record_voice_over_rounded),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
               trailing: runtime.selectedReciter.editionId == reciter.editionId
-                  ? const Icon(Icons.check_circle_rounded)
+                  ? const QuranIcon(QuranGlyph.check, size: 20)
                   : null,
               selected: runtime.selectedReciter.editionId == reciter.editionId,
               onTap: () async {
@@ -43,11 +43,15 @@ Future<void> showQuranReciterSelectionSheet(
             ),
           ),
           if (onOpenReaderSettings != null) ...[
-            const Divider(height: 24),
+            Divider(
+              height: 24,
+              thickness: 1,
+              color: QuranReadingStyle.of(context).line,
+            ),
             ListTile(
-              leading: const Icon(Icons.tune_rounded),
-              title: const Text('إعدادات القراءة'),
-              trailing: const Icon(Icons.chevron_left_rounded),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+              title: const Text('إعدادات العرض'),
+              trailing: const QuranIcon(QuranGlyph.chevron, size: 18),
               onTap: () {
                 Navigator.of(context).pop();
                 onOpenReaderSettings();
@@ -68,11 +72,8 @@ Future<void> showQuranReaderSettingsSheet(
   QuranAudioRuntime? audioRuntime,
   required ValueChanged<bool> onAutoFollowChanged,
   required ValueChanged<bool> onTranslationVisibilityChanged,
-}) => showModalBottomSheet<void>(
+}) => showQuranSheet<void>(
   context: context,
-  useSafeArea: true,
-  isScrollControlled: true,
-  showDragHandle: true,
   builder: (context) => _QuranReaderSettingsSheet(
     autoFollowEnabled: autoFollowEnabled,
     translationVisible: translationVisible,
@@ -113,234 +114,186 @@ class _QuranReaderSettingsSheetState extends State<_QuranReaderSettingsSheet> {
   Widget build(BuildContext context) {
     final controller = widget.translationController;
     final translationInstalled = controller?.isInstalled ?? false;
-    final colors = context.appColors;
-    final textTheme = Theme.of(context).textTheme;
+    final style = QuranReadingStyle.of(context);
 
-    Widget group({
-      required IconData icon,
-      required String title,
-      required List<Widget> children,
-    }) => Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-      decoration: BoxDecoration(
-        color: colors.surfaceElevated,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: colors.border),
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(context).height * .86,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Container(
-                width: 38,
-                height: 38,
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, size: 20, color: colors.primary),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 6, 22, 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            QuranSheetHeader(
+              title: 'العرض',
+              onClose: () => Navigator.of(context).pop(),
+            ),
+            const SizedBox(height: 14),
+            const _SettingsLabel('مظهر الصفحة'),
+            Row(
+              children: [
+                for (final dark in const [true, false]) ...[
+                  if (!dark) const SizedBox(width: 12),
+                  Expanded(
+                    child: _PaperChoice(
+                      key: ValueKey('quran-paper-${dark ? 'dark' : 'light'}'),
+                      dark: dark,
+                      selected: style.dark == dark,
+                      onTap: () =>
+                          AppPreferencesRepository.instance.setDarkMode(dark),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (widget.audioRuntime case final runtime?) ...[
+              const SizedBox(height: 20),
+              const _SettingsLabel('القارئ'),
+              DropdownButtonFormField<QuranAudioReciter>(
+                key: const ValueKey('quran-reciter-picker'),
+                initialValue: runtime.selectedReciter,
+                isExpanded: true,
+                dropdownColor: style.sheet,
+                borderRadius: BorderRadius.circular(18),
+                style: style.sans(15),
+                icon: const QuranIcon(QuranGlyph.chevronDown, size: 18),
+                items: [
+                  for (final reciter in runtime.availableReciters)
+                    DropdownMenuItem(
+                      value: reciter,
+                      child: Text(
+                        reciter.nameArabic,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (reciter) {
+                  if (reciter != null) runtime.selectReciter(reciter);
+                },
               ),
-              const SizedBox(width: 10),
-              Expanded(child: Text(title, style: textTheme.titleMedium)),
             ],
-          ),
-          const SizedBox(height: 10),
-          ...children,
-        ],
+            const SizedBox(height: 12),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('متابعة التلاوة تلقائيًا'),
+              subtitle: const Text('ينتقل المصحف إلى الآية المسموعة.'),
+              value: _autoFollow,
+              onChanged: (value) {
+                setState(() => _autoFollow = value);
+                widget.onAutoFollowChanged(value);
+              },
+            ),
+            Divider(height: 1, thickness: 1, color: style.line),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('إظهار الترجمة أثناء الاستماع'),
+              subtitle: Text(
+                translationInstalled
+                    ? '${controller!.spec.title} · ${controller.spec.publisher}'
+                    : 'لا توجد ترجمة مثبتة. ثبّتها من «الترجمة» بعد الضغط على آية.',
+              ),
+              value: translationInstalled && _translationVisible,
+              onChanged: translationInstalled
+                  ? (value) {
+                      setState(() => _translationVisible = value);
+                      widget.onTranslationVisibilityChanged(value);
+                    }
+                  : null,
+            ),
+          ],
+        ),
       ),
     );
+  }
+}
 
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .88,
-        ),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      color: colors.primaryContainer,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      Icons.tune_rounded,
-                      color: colors.primary,
-                      size: 24,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'إعدادات عرض المصحف',
-                      style: textTheme.headlineSmall,
-                    ),
-                  ),
-                ],
+final class _SettingsLabel extends StatelessWidget {
+  const _SettingsLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = QuranReadingStyle.of(context);
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(start: 4, bottom: 8),
+      child: Text(text, style: style.sans(13, color: style.faint)),
+    );
+  }
+}
+
+/// A small sheet of paper, dark or light.
+final class _PaperChoice extends StatelessWidget {
+  const _PaperChoice({
+    required this.dark,
+    required this.selected,
+    required this.onTap,
+    super.key,
+  });
+
+  final bool dark;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = QuranReadingStyle.of(context);
+    final ink = dark ? const Color(0xFFF0EAD8) : const Color(0xFF17211C);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: dark ? 'داكن' : 'فاتح',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Column(
+        children: [
+          Material(
+            color: dark ? const Color(0xFF0A1512) : const Color(0xFFFBF8EE),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(22),
+              side: BorderSide(
+                color: selected ? style.accent : style.line,
+                width: selected ? 2 : 1,
               ),
-              const SizedBox(height: 8),
-              Text(
-                'هذه الإعدادات للقراءة والعرض فقط. السرعة والتكرار في مشغل الصوت.',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: colors.textSecondary,
-                  height: 1.45,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: SizedBox(
+                height: 82,
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    for (var line = 0; line < 4; line++)
+                      Container(
+                        height: 3,
+                        margin: EdgeInsetsDirectional.fromSTEB(
+                          34,
+                          5,
+                          line == 3 ? 78 : 34,
+                          5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: ink.withValues(alpha: .6),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 18),
-              group(
-                icon: Icons.record_voice_over_rounded,
-                title: 'التلاوة',
-                children: [
-                  if (widget.audioRuntime case final runtime?) ...[
-                    Text('القارئ', style: textTheme.titleSmall),
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<QuranAudioReciter>(
-                      key: const ValueKey('quran-reciter-picker'),
-                      initialValue: runtime.selectedReciter,
-                      isExpanded: true,
-                      dropdownColor: colors.surfaceElevated,
-                      borderRadius: BorderRadius.circular(16),
-                      decoration: InputDecoration(
-                        filled: true,
-                        fillColor: colors.surfaceSoft,
-                        prefixIcon: const Icon(Icons.record_voice_over_rounded),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(color: colors.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(color: colors.border),
-                        ),
-                        focusedBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(16),
-                          borderSide: BorderSide(color: colors.primary),
-                        ),
-                      ),
-                      items: [
-                        for (final reciter in runtime.availableReciters)
-                          DropdownMenuItem(
-                            value: reciter,
-                            child: Text(
-                              reciter.nameArabic,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (reciter) {
-                        if (reciter != null) runtime.selectReciter(reciter);
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'يُحفظ اختيار القارئ، وتبقى تنزيلات كل قارئ منفصلة.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colors.textSecondary,
-                        height: 1.4,
-                      ),
-                    ),
-                    Divider(height: 24, color: colors.border),
-                  ],
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('متابعة التلاوة تلقائيًا'),
-                    subtitle: Text(
-                      'ينتقل المصحف إلى الآية المسموعة، مع بقاء التعليق اليدوي والاستئناف.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colors.textSecondary,
-                        height: 1.4,
-                      ),
-                    ),
-                    value: _autoFollow,
-                    onChanged: (value) {
-                      setState(() => _autoFollow = value);
-                      widget.onAutoFollowChanged(value);
-                    },
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              group(
-                icon: Icons.translate_rounded,
-                title: 'الترجمة',
-                children: [
-                  SwitchListTile.adaptive(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('إظهار الترجمة أثناء الاستماع'),
-                    subtitle: Text(
-                      translationInstalled
-                          ? 'تظهر ترجمة الآية الحالية المثبتة محليًا.'
-                          : 'لا توجد ترجمة مثبتة محليًا. ثبّتها من إجراء «ترجمة» للآية.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colors.textSecondary,
-                        height: 1.4,
-                      ),
-                    ),
-                    value: translationInstalled && _translationVisible,
-                    onChanged: translationInstalled
-                        ? (value) {
-                            setState(() => _translationVisible = value);
-                            widget.onTranslationVisibilityChanged(value);
-                          }
-                        : null,
-                  ),
-                  Divider(height: 16, color: colors.border),
-                  ListTile(
-                    enabled: translationInstalled,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.translate_rounded),
-                    title: Text(
-                      controller?.spec.title ?? 'لا توجد ترجمة متاحة',
-                      style: textTheme.bodyMedium,
-                    ),
-                    subtitle: Text(
-                      translationInstalled
-                          ? 'مثبتة ومحددة · ${controller!.spec.publisher}'
-                          : 'غير مثبتة',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                    trailing: translationInstalled
-                        ? Icon(
-                            Icons.check_circle_rounded,
-                            color: colors.primary,
-                          )
-                        : null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              group(
-                icon: Theme.of(context).brightness == Brightness.dark
-                    ? Icons.dark_mode_outlined
-                    : Icons.light_mode_outlined,
-                title: 'المظهر',
-                children: [
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('مظهر الصفحة'),
-                    subtitle: Text(
-                      'يتبع مظهر التطبيق. تبقى ألوان التجويد محفوظة ولا يُعكس الرسم عكسًا لونيًا عامًا.',
-                      style: textTheme.bodySmall?.copyWith(
-                        color: colors.textSecondary,
-                        height: 1.4,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ),
           ),
-        ),
+          const SizedBox(height: 8),
+          Text(
+            dark ? 'داكن' : 'فاتح',
+            style: style.sans(
+              14,
+              bold: selected,
+              color: selected ? style.text : style.soft,
+            ),
+          ),
+        ],
       ),
     );
   }

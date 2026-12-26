@@ -34,10 +34,13 @@ import 'package:tasbeh/features/quran/presentation/quran_ayah_annotation_sheet.d
 import 'package:tasbeh/features/quran/presentation/quran_ayah_share_image.dart';
 import 'package:tasbeh/features/quran/presentation/quran_ayah_share_sheet.dart';
 import 'package:tasbeh/features/quran/presentation/quran_listening_sheets.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reader_panels.dart';
 import 'package:tasbeh/features/quran/presentation/quran_reader_settings_sheet.dart';
+import 'package:tasbeh/features/quran/presentation/quran_reading_style.dart';
 import 'package:tasbeh/features/quran/presentation/tafsir_details_screen.dart';
 import 'package:tasbeh/features/quran/presentation/quran_translation_details_screen.dart';
 import 'package:tasbeh/features/quran/presentation/quran_ribbon_theme.dart';
+import 'package:tasbeh/features/quran/presentation/quran_routes.dart';
 import 'package:tasbeh/features/quran/presentation/quran_word_meaning_popup.dart';
 import 'package:tasbeh/features/quran/presentation/uthmanic_ayah_text.dart';
 import 'package:tasbeh/features/quran/debug/tasmee_debug_screen.dart';
@@ -91,12 +94,6 @@ enum _SelectionEndpoint { anchor, extent }
 
 enum _ReaderControlMode { normalVisible, immersiveHidden, ayahContextVisible }
 
-Color _quranReaderChromeColor(BuildContext context) {
-  final colors = context.appColors;
-  final dark = Theme.of(context).brightness == Brightness.dark;
-  return colors.primary.withValues(alpha: dark ? .91 : .85);
-}
-
 class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
   static const _darkShaderAsset = 'assets/shaders/qpc_tajweed_dark.frag';
   static const _decodedPageRadius = 2;
@@ -148,15 +145,12 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
   var _pageChangeDirection = 1;
   double _topSafeInset = 0;
   int _meaningLookupGeneration = 0;
-  final Map<int, Map<WordKey, _ResolvedWordMeaning>> _pageMeaningCache = {};
-  Map<WordKey, _ResolvedWordMeaning> _visibleWordMeanings = const {};
+  final Map<int, Map<WordKey, QuranWordMeaningMatch>> _pageMeaningCache = {};
+  Map<WordKey, QuranWordMeaningMatch> _visibleWordMeanings = const {};
   final QuranMeaningSelectionController _meaningSelection =
       QuranMeaningSelectionController();
-  final GlobalKey _toolsButtonKey = GlobalKey();
-  final GlobalKey _toolsMenuKey = GlobalKey();
-  bool _toolsMenuOpen = false;
   bool _tajweedGuideOpen = false;
-  bool _suppressReaderTapForPointer = false;
+  int? _tajweedRule;
 
   ValueListenable<QuranLiveHighlight?>? get _playbackHighlightListenable {
     final explicit = widget.playbackHighlightListenable;
@@ -293,9 +287,8 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     final page = _window[_pageNumber]?.page;
     if (!_wordMeaningsEnabled || repository == null || page == null) return;
     final pageNumber = page.geometry.pageNumber;
-    final cached = _pageMeaningCache.remove(pageNumber);
+    final cached = _pageMeaningCache[pageNumber];
     if (cached != null) {
-      _pageMeaningCache[pageNumber] = cached;
       if (mounted && pageNumber == _pageNumber && _wordMeaningsEnabled) {
         setState(() => _visibleWordMeanings = cached);
       }
@@ -304,62 +297,105 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
 
     final generation = ++_meaningLookupGeneration;
     try {
-      final ayahKeys = <AyahKey>{
-        for (final region in page.geometry.wordRegions) region.key.ayahKey,
-      }.toList(growable: false);
-      final ayahs = await Future.wait([
-        for (final key in ayahKeys) repository.getAyah(key),
-      ]);
-      final matchesByAyah = await Future.wait([
-        for (final ayah in ayahs)
-          if (ayah != null)
-            OfflineSerajMeaningsRepository.instance.resolveAyah(ayah),
-      ]);
-      final resolved = <WordKey, _ResolvedWordMeaning>{};
-      final ambiguous = <WordKey>{};
-      var matchListIndex = 0;
-      for (final ayah in ayahs) {
-        if (ayah == null) continue;
-        final matches = matchesByAyah[matchListIndex++];
-        for (final match in matches) {
-          final underlineYs = resolveSafeMeaningUnderlineYs(
-            page.geometry,
-            ayah.key,
-            match,
-          );
-          for (final entry in underlineYs.entries) {
-            final key = entry.key;
-            if (ambiguous.contains(key)) continue;
-            if (resolved.containsKey(key)) {
-              resolved.remove(key);
-              ambiguous.add(key);
-              continue;
-            }
-            resolved[key] = _ResolvedWordMeaning(
-              match: match,
-              underlineY: entry.value,
-            );
-          }
-        }
-      }
-      final immutable = Map<WordKey, _ResolvedWordMeaning>.unmodifiable(
-        resolved,
-      );
-      _pageMeaningCache[pageNumber] = immutable;
-      while (_pageMeaningCache.length > 5) {
-        _pageMeaningCache.remove(_pageMeaningCache.keys.first);
-      }
+      final resolved = await _loadPageMeanings(repository, page);
       if (!mounted ||
           generation != _meaningLookupGeneration ||
           pageNumber != _pageNumber ||
           !_wordMeaningsEnabled) {
         return;
       }
-      setState(() => _visibleWordMeanings = immutable);
+      setState(() => _visibleWordMeanings = resolved);
     } on Object catch (error) {
       debugPrint('Quran word meanings unavailable: $error');
       if (!mounted || generation != _meaningLookupGeneration) return;
       setState(() => _visibleWordMeanings = const {});
+    }
+  }
+
+  Future<Map<WordKey, QuranWordMeaningMatch>> _loadPageMeanings(
+    QuranRepository repository,
+    QpcPreparedPage page,
+  ) async {
+    final pageNumber = page.geometry.pageNumber;
+    final cached = _pageMeaningCache.remove(pageNumber);
+    if (cached != null) return _pageMeaningCache[pageNumber] = cached;
+    final ayahKeys = <AyahKey>{
+      for (final region in page.geometry.wordRegions) region.key.ayahKey,
+    }.toList(growable: false);
+    final ayahs = await Future.wait([
+      for (final key in ayahKeys) repository.getAyah(key),
+    ]);
+    final matchesByAyah = await Future.wait([
+      for (final ayah in ayahs)
+        if (ayah != null)
+          OfflineSerajMeaningsRepository.instance.resolveAyah(ayah),
+    ]);
+    final resolved = <WordKey, QuranWordMeaningMatch>{};
+    final ambiguous = <WordKey>{};
+    var matchListIndex = 0;
+    for (final ayah in ayahs) {
+      if (ayah == null) continue;
+      final matches = matchesByAyah[matchListIndex++];
+      for (final match in matches) {
+        for (final key in resolveMeaningWords(page.geometry, ayah.key, match)) {
+          if (ambiguous.contains(key)) continue;
+          if (resolved.containsKey(key)) {
+            resolved.remove(key);
+            ambiguous.add(key);
+            continue;
+          }
+          resolved[key] = match;
+        }
+      }
+    }
+    final immutable = Map<WordKey, QuranWordMeaningMatch>.unmodifiable(
+      resolved,
+    );
+    _pageMeaningCache[pageNumber] = immutable;
+    while (_pageMeaningCache.length > 5) {
+      _pageMeaningCache.remove(_pageMeaningCache.keys.first);
+    }
+    return immutable;
+  }
+
+  /// Opens every meaning of the page. The words are drawn from a copy of the
+  /// page image, so turning the page behind the sheet cannot take it away.
+  Future<void> _showPageMeanings() async {
+    final repository = widget.repository;
+    final page = _window[_pageNumber]?.page;
+    if (repository == null || page == null) return;
+    _meaningSelection.dismiss();
+    final image = page.image.clone();
+    final program = _darkShaderProgram;
+    Future<List<QuranPageMeaning>> load() async {
+      final resolved = await _loadPageMeanings(repository, page);
+      return [
+        for (final (match, words) in orderedPageMeanings(resolved))
+          QuranPageMeaning(
+            match: match,
+            words: _MeaningWords(
+              image: image,
+              geometry: page.geometry,
+              words: words,
+              darkShaderProgram: program,
+            ),
+          ),
+      ];
+    }
+
+    try {
+      final meanings = load();
+      await showQuranSheet<void>(
+        context: context,
+        builder: (_) => QuranPageMeaningsSheet(
+          meanings: meanings,
+          marksVisible: _wordMeaningsEnabled,
+          onMarksChanged: _setWordMeaningsEnabled,
+        ),
+      );
+    } finally {
+      // The sheet still paints while it slides away.
+      Future<void>.delayed(const Duration(seconds: 1), image.dispose);
     }
   }
 
@@ -409,60 +445,26 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     super.dispose();
   }
 
-  bool _containsGlobalPosition(GlobalKey key, Offset position) {
-    final renderObject = key.currentContext?.findRenderObject();
-    if (renderObject is! RenderBox || !renderObject.attached) return false;
-    return (Offset.zero & renderObject.size).contains(
-      renderObject.globalToLocal(position),
-    );
-  }
-
-  void _handleReaderPointerDown(PointerDownEvent event) {
-    if (!_toolsMenuOpen ||
-        _containsGlobalPosition(_toolsButtonKey, event.position) ||
-        _containsGlobalPosition(_toolsMenuKey, event.position)) {
-      return;
-    }
-    _suppressReaderTapForPointer = true;
-    setState(() => _toolsMenuOpen = false);
-  }
-
-  void _handleReaderPointerEnd(PointerEvent event) {
-    if (!_suppressReaderTapForPointer) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _suppressReaderTapForPointer = false;
-    });
-  }
-
-  void _toggleToolsMenu() {
+  void _openTajweedGuide() {
     _meaningSelection.dismiss();
-    setState(() => _toolsMenuOpen = !_toolsMenuOpen);
+    setState(() => _tajweedGuideOpen = true);
   }
 
-  void _closeToolsMenu() {
-    if (_toolsMenuOpen && mounted) setState(() => _toolsMenuOpen = false);
-  }
-
-  void _invokeToolsAction(VoidCallback action) {
-    _closeToolsMenu();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) action();
+  /// Puts the card away. A chosen rule stays lit on the page, with nothing over
+  /// it but a small label that brings the card back or ends the rule.
+  void _closeTajweedGuide() {
+    if (!_tajweedGuideOpen) return;
+    setState(() {
+      _tajweedGuideOpen = false;
+      if (_tajweedRule != null) {
+        _controlMode = _ReaderControlMode.immersiveHidden;
+      }
     });
   }
 
-  Future<void> _showTajweedGuide() async {
-    if (_tajweedGuideOpen || !mounted) return;
-    _tajweedGuideOpen = true;
-    try {
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: true,
-        barrierColor: Colors.black.withValues(alpha: .28),
-        builder: (_) => const _TajweedColorGuideDialog(),
-      );
-    } finally {
-      _tajweedGuideOpen = false;
-    }
+  void _clearTajweedRule() {
+    if (_tajweedRule == null) return;
+    setState(() => _tajweedRule = null);
   }
 
   void _handlePlaybackChanged() {
@@ -663,6 +665,32 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     if (widget.trackReadingProgress) {
       await _persistManualReadingPosition(page);
     }
+  }
+
+  Future<void> _openChosenPage(int page) async {
+    if (page == _pageNumber) return;
+    _controller.jumpToPage(
+      _mapper.viewIndexFor(MushafPageKey(qpcV4TajweedEditionId, page)),
+    );
+    if (widget.trackReadingProgress) {
+      await _persistManualReadingPosition(page);
+    }
+  }
+
+  String _selectionTitle() {
+    final anchor = _anchorAyahKey;
+    final extent = _extentAyahKey;
+    if (anchor == null || extent == null) return '';
+    final (start, end) = anchor.compareTo(extent) <= 0
+        ? (anchor, extent)
+        : (extent, anchor);
+    final page = _window[_pageNumber]?.page;
+    final surah = page?.surahs[start.surahNumber] ?? page?.primarySurah;
+    String number(int value) =>
+        ArabicNumerals.integer(value, groupThousands: false);
+    final name = surah == null ? '' : '${surah.nameArabic}، ';
+    if (start == end) return '$nameالآية ${number(start.ayahNumber)}';
+    return '$nameالآيات ${number(start.ayahNumber)} – ${number(end.ayahNumber)}';
   }
 
   Future<void> _loadLiveTranslation(AyahKey key) async {
@@ -982,7 +1010,6 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
     _pageNumber = key.pageNumber;
     _meaningLookupGeneration++;
     _meaningSelection.dismiss();
-    if (_toolsMenuOpen) _toolsMenuOpen = false;
     _visibleWordMeanings = _pageMeaningCache[key.pageNumber] ?? const {};
     if (_wordMeaningsEnabled) setState(() {});
     unawaited(_refreshPageBookmark());
@@ -1120,19 +1147,14 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
 
   Future<_RibbonReferenceDraft?> _requestRibbonDetails(
     QuranRibbonDropTarget target,
-  ) => showModalBottomSheet<_RibbonReferenceDraft>(
+  ) => showQuranSheet<_RibbonReferenceDraft>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
     builder: (_) => const _RibbonCreationSheet(),
   );
 
   Future<void> _showRibbonPlacementAlternatives(QpcPreparedPage page) async {
-    final target = await showModalBottomSheet<QuranRibbonDropTarget>(
+    final target = await showQuranSheet<QuranRibbonDropTarget>(
       context: context,
-      showDragHandle: true,
-      useSafeArea: true,
       builder: (context) => Directionality(
         textDirection: TextDirection.rtl,
         child: Column(
@@ -1241,7 +1263,6 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
   bool _handlePageScrollNotification(ScrollNotification notification) {
     if (notification.depth != 0) return false;
     if (notification is ScrollStartNotification) {
-      _closeToolsMenu();
       _pageScrollActive = true;
       _meaningSelection.dismiss();
       _manualPageGestureActive = notification.dragDetails != null;
@@ -1268,7 +1289,6 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
       );
 
   void _handleAyahTap(AyahKey? tappedAyah) {
-    if (_suppressReaderTapForPointer) return;
     setState(() {
       if (_anchorAyahKey != null && tappedAyah != null) {
         _extentAyahKey = tappedAyah;
@@ -1288,7 +1308,6 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
   }
 
   void _handleWordTap(WordKey? tappedWord) {
-    if (_suppressReaderTapForPointer) return;
     if (_wordMeaningsEnabled && !_wordHighlightMode) {
       final meaning = tappedWord == null
           ? null
@@ -1631,9 +1650,8 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
   }
 
   Future<void> _showAnnotationDetails(List<QuranAnnotation> annotations) async {
-    final selected = await showModalBottomSheet<_AnnotationAction>(
+    final selected = await showQuranSheet<_AnnotationAction>(
       context: context,
-      showDragHandle: true,
       builder: (context) => SafeArea(
         top: false,
         child: ListView(
@@ -1708,9 +1726,8 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
   Future<void> _copyAyahSelection() => _copyOrShareAyahSelection(share: false);
 
   Future<void> _shareAyahSelection() async {
-    final choice = await showModalBottomSheet<_AyahShareType>(
+    final choice = await showQuranSheet<_AyahShareType>(
       context: context,
-      showDragHandle: true,
       builder: (context) => Directionality(
         textDirection: TextDirection.rtl,
         child: SafeArea(
@@ -1771,11 +1788,8 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
       if (!mounted) return;
       final selection = QuranAyahShareSelection(ayahs, surahs);
       final controller = widget.translationController;
-      await showModalBottomSheet<void>(
+      await showQuranSheet<void>(
         context: context,
-        showDragHandle: true,
-        useSafeArea: true,
-        isScrollControlled: true,
         builder: (_) => QuranAyahShareSheet(
           selection: selection,
           loadTranslations: () async => controller == null
@@ -1885,12 +1899,13 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 280),
         reverseTransitionDuration: const Duration(milliseconds: 240),
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            TafsirDetailsScreen(
-              initialAyah: initialAyah!,
-              repository: repository,
-              tafsirProvider: tafsirProvider,
-            ),
+        pageBuilder: (context, animation, secondaryAnimation) => QuranPaper(
+          builder: (_) => TafsirDetailsScreen(
+            initialAyah: initialAyah!,
+            repository: repository,
+            tafsirProvider: tafsirProvider,
+          ),
+        ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           final progress = CurvedAnimation(
             parent: animation,
@@ -1953,12 +1968,13 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
       PageRouteBuilder<void>(
         transitionDuration: const Duration(milliseconds: 280),
         reverseTransitionDuration: const Duration(milliseconds: 240),
-        pageBuilder: (context, animation, secondaryAnimation) =>
-            QuranTranslationDetailsScreen(
-              initialAyah: start,
-              repository: repository,
-              translationController: translationController,
-            ),
+        pageBuilder: (context, animation, secondaryAnimation) => QuranPaper(
+          builder: (_) => QuranTranslationDetailsScreen(
+            initialAyah: start,
+            repository: repository,
+            translationController: translationController,
+          ),
+        ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           final progress = CurvedAnimation(
             parent: animation,
@@ -2183,438 +2199,527 @@ class _QpcV4TajweedReaderState extends State<QpcV4TajweedReader> {
           ? null
           : _wordBoundaryPageFor(wordSelectionEnd, start: false);
       final ayahSelectionActive = anchor != null && extent != null;
-      final toolbarMode = _wordHighlightMode
-          ? _MushafToolbarMode.wordHighlight
-          : ayahSelectionActive
-          ? _MushafToolbarMode.ayahSelection
-          : _MushafToolbarMode.reading;
-      final toolbarVisible = _wordHighlightMode || ayahSelectionActive;
+      final contextPanelVisible =
+          _wordHighlightMode || ayahSelectionActive || _tajweedGuideOpen;
       final normalControlsVisible =
-          _controlMode == _ReaderControlMode.normalVisible && !toolbarVisible;
-      content = Listener(
-        behavior: HitTestBehavior.translucent,
-        onPointerDown: _handleReaderPointerDown,
-        onPointerUp: _handleReaderPointerEnd,
-        onPointerCancel: _handleReaderPointerEnd,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            MediaQuery(
-              data: MediaQuery.of(context).copyWith(
-                padding: MediaQuery.paddingOf(context).copyWith(
-                  top: math.max(
-                    MediaQuery.paddingOf(context).top,
-                    _topSafeInset,
-                  ),
-                ),
+          _controlMode == _ReaderControlMode.normalVisible &&
+          !contextPanelVisible;
+      final page = _window[_pageNumber]?.page;
+      final bottomInset = math.max(MediaQuery.paddingOf(context).bottom, 12.0);
+      content = Stack(
+        fit: StackFit.expand,
+        children: [
+          MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              padding: MediaQuery.paddingOf(context).copyWith(
+                top: math.max(MediaQuery.paddingOf(context).top, _topSafeInset),
               ),
-              child: Directionality(
-                textDirection: TextDirection.ltr,
-                child: NotificationListener<ScrollNotification>(
-                  onNotification: _handlePageScrollNotification,
-                  child: PageView.builder(
-                    controller: _controller,
-                    itemCount: _mapper.pageCount,
-                    allowImplicitScrolling: true,
-                    physics: _activeSelectionHandlePointers > 0
-                        ? const NeverScrollableScrollPhysics()
-                        : null,
-                    onPageChanged: _onPageChanged,
-                    itemBuilder: (context, index) {
-                      final key = _mapper.pageKeyForViewIndex(index);
-                      return ValueListenableBuilder<_QpcPageSlot?>(
-                        valueListenable: _pageSlotNotifier(key.pageNumber),
-                        builder: (context, slot, _) {
-                          if (slot == null) {
-                            return const Center(
-                              child: CircularProgressIndicator(),
-                            );
-                          }
-                          if (slot.page == null || slot.error != null) {
-                            return const _QpcMessage(
-                              'تعذر تجهيز صفحة المصحف البحثية.',
-                            );
-                          }
-                          return _FullScreenMushafLayout(
-                            page: slot.page!,
-                            darkShaderProgram: _darkShaderProgram,
-                            anchorAyahKey: _anchorAyahKey,
-                            extentAyahKey: _extentAyahKey,
-                            wordAnchorKey: _wordAnchorKey,
-                            wordExtentKey: _wordExtentKey,
-                            wordHighlightMode: _wordHighlightMode,
-                            wordMeanings: _wordMeaningsEnabled
-                                ? _visibleWordMeanings
-                                : const {},
-                            meaningSelection: _meaningSelection,
-                            annotations: _annotations,
-                            navigationFocusAyahKey: _navigationFocusAyahKey,
-                            playbackHighlightListenable:
-                                _playbackHighlightListenable,
-                            ribbonReferences: key.pageNumber == _pageNumber
-                                ? quranSecondaryRibbonReferences(
-                                    _visibleRibbonReferences,
-                                    activeReferenceId:
-                                        _activeRibbonReference?.id,
-                                  )
-                                : const [],
-                            onTapAyah: _handleAyahTap,
-                            onTapWord: _handleWordTap,
-                            onMeaningTapOutside: _dismissMeaningAfterOutsideTap,
-                            onLongPressWord: _restartWordSelection,
-                            onLongPressAyah: _startSelection,
-                            startHandleEndpoint:
-                                key.pageNumber == startBoundaryPage
-                                ? startHandleEndpoint
-                                : null,
-                            endHandleEndpoint: key.pageNumber == endBoundaryPage
-                                ? endHandleEndpoint
-                                : null,
-                            onMoveSelectionEndpoint: _moveSelectionEndpoint,
-                            wordStartHandleEndpoint:
-                                key.pageNumber == wordStartBoundaryPage
-                                ? wordStartHandleEndpoint
-                                : null,
-                            wordEndHandleEndpoint:
-                                key.pageNumber == wordEndBoundaryPage
-                                ? wordEndHandleEndpoint
-                                : null,
-                            onMoveWordSelectionEndpoint:
-                                _moveWordSelectionEndpoint,
-                            onHandlePointerActiveChanged:
-                                _setSelectionHandlePointerActive,
+            ),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: NotificationListener<ScrollNotification>(
+                onNotification: _handlePageScrollNotification,
+                child: PageView.builder(
+                  controller: _controller,
+                  itemCount: _mapper.pageCount,
+                  allowImplicitScrolling: true,
+                  physics: _activeSelectionHandlePointers > 0
+                      ? const NeverScrollableScrollPhysics()
+                      : null,
+                  onPageChanged: _onPageChanged,
+                  itemBuilder: (context, index) {
+                    final key = _mapper.pageKeyForViewIndex(index);
+                    return ValueListenableBuilder<_QpcPageSlot?>(
+                      valueListenable: _pageSlotNotifier(key.pageNumber),
+                      builder: (context, slot, _) {
+                        if (slot == null) {
+                          return const Center(
+                            child: CircularProgressIndicator(),
                           );
-                        },
-                      );
-                    },
-                  ),
+                        }
+                        if (slot.page == null || slot.error != null) {
+                          return const _QpcMessage(
+                            'تعذر تجهيز صفحة المصحف البحثية.',
+                          );
+                        }
+                        return _FullScreenMushafLayout(
+                          page: slot.page!,
+                          shaderProgram: _darkShaderProgram,
+                          tajweedRule: _tajweedRule,
+                          coveredBottom: _wordHighlightMode
+                              ? 184 + bottomInset
+                              : ayahSelectionActive
+                              ? (widget.audioAction == null ? 184 : 242) +
+                                    bottomInset
+                              : 0,
+                          anchorAyahKey: _anchorAyahKey,
+                          extentAyahKey: _extentAyahKey,
+                          wordAnchorKey: _wordAnchorKey,
+                          wordExtentKey: _wordExtentKey,
+                          wordHighlightMode: _wordHighlightMode,
+                          // One rule on its own is the only thing to look at.
+                          wordMeanings:
+                              _wordMeaningsEnabled && _tajweedRule == null
+                              ? _visibleWordMeanings
+                              : const {},
+                          meaningSelection: _meaningSelection,
+                          annotations: _annotations,
+                          navigationFocusAyahKey: _navigationFocusAyahKey,
+                          playbackHighlightListenable:
+                              _playbackHighlightListenable,
+                          ribbonReferences: key.pageNumber == _pageNumber
+                              ? quranSecondaryRibbonReferences(
+                                  _visibleRibbonReferences,
+                                  activeReferenceId: _activeRibbonReference?.id,
+                                )
+                              : const [],
+                          onTapAyah: _handleAyahTap,
+                          onTapWord: _handleWordTap,
+                          onMeaningTapOutside: _dismissMeaningAfterOutsideTap,
+                          onLongPressWord: _restartWordSelection,
+                          onLongPressAyah: _startSelection,
+                          startHandleEndpoint:
+                              key.pageNumber == startBoundaryPage
+                              ? startHandleEndpoint
+                              : null,
+                          endHandleEndpoint: key.pageNumber == endBoundaryPage
+                              ? endHandleEndpoint
+                              : null,
+                          onMoveSelectionEndpoint: _moveSelectionEndpoint,
+                          wordStartHandleEndpoint:
+                              key.pageNumber == wordStartBoundaryPage
+                              ? wordStartHandleEndpoint
+                              : null,
+                          wordEndHandleEndpoint:
+                              key.pageNumber == wordEndBoundaryPage
+                              ? wordEndHandleEndpoint
+                              : null,
+                          onMoveWordSelectionEndpoint:
+                              _moveWordSelectionEndpoint,
+                          onHandlePointerActiveChanged:
+                              _setSelectionHandlePointerActive,
+                        );
+                      },
+                    );
+                  },
                 ),
               ),
             ),
-            PositionedDirectional(
-              top: _topSafeInset + (normalControlsVisible ? 72 : 8),
-              start: 12,
-              end: 12,
-              child: IgnorePointer(
-                key: const ValueKey('quran-live-controls-visibility'),
-                ignoring: !normalControlsVisible,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 150),
-                  opacity: normalControlsVisible ? 1 : 0,
-                  child: _QuranLiveReaderControls(
-                    playbackActive: _readerPlaybackSnapshot != null,
-                    autoFollowEnabled: _autoFollowEnabled,
-                    followSuspended: _followSuspended,
-                    translationVisible: _liveTranslationVisible,
-                    onResumeFollow: _resumeFollowing,
-                    onAutoFollowChanged: _setAutoFollow,
-                    onToggleTranslation: _toggleLiveTranslation,
-                  ),
+          ),
+          PositionedDirectional(
+            top: _topSafeInset + QuranReaderTopBar.height + 8,
+            start: 12,
+            end: 12,
+            child: IgnorePointer(
+              key: const ValueKey('quran-live-controls-visibility'),
+              ignoring: !normalControlsVisible,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 150),
+                opacity: normalControlsVisible ? 1 : 0,
+                child: _QuranLiveReaderControls(
+                  playbackActive: _readerPlaybackSnapshot != null,
+                  autoFollowEnabled: _autoFollowEnabled,
+                  followSuspended: _followSuspended,
+                  translationVisible: _liveTranslationVisible,
+                  onResumeFollow: _resumeFollowing,
+                  onAutoFollowChanged: _setAutoFollow,
+                  onToggleTranslation: _toggleLiveTranslation,
                 ),
               ),
             ),
-            if (_liveTranslationVisible && normalControlsVisible)
-              PositionedDirectional(
-                start: 12,
-                end: 12,
-                bottom: toolbarVisible
-                    ? 112
-                    : normalControlsVisible && widget.audioAction != null
-                    ? 96
-                    : 16,
-                child: _QuranLiveTranslationCard(
-                  keyValue: _liveTranslationAyah,
-                  entry: _liveTranslation,
-                  loading: _liveTranslationLoading,
-                  responsePhase:
-                      _readerPlaybackSnapshot?.isUserResponse ?? false,
-                  sourceTitle:
-                      widget.translationController?.spec.title ?? 'الترجمة',
-                  onClose: _toggleLiveTranslation,
-                ),
+          ),
+          _QuranEdgeFade(visible: normalControlsVisible, top: _topSafeInset),
+          Positioned(
+            top: _topSafeInset,
+            left: 0,
+            right: 0,
+            child: _QuranRevealed(
+              visibilityKey: const ValueKey('quran-tools-visibility'),
+              visible: normalControlsVisible,
+              hiddenOffset: const Offset(0, -.16),
+              child: QuranReaderTopBar(
+                surahName: page?.primarySurah.nameArabic ?? 'المصحف',
+                subtitle: page == null
+                    ? ''
+                    : 'الجزء ${ArabicNumerals.integer(page.juzNumber, groupThousands: false)}',
+                bookmarked: _pageBookmarked,
+                onBack:
+                    widget.onOpenIndex ??
+                    () => Navigator.of(context).maybePop(),
+                onToggleBookmark: _togglePageBookmark,
+                extraAction: tasmeeDebugEnabled && widget.repository != null
+                    ? IconButton(
+                        tooltip: 'التسميع التجريبي',
+                        onPressed: _openTasmeeDebug,
+                        icon: const Icon(Icons.mic_none),
+                      )
+                    : null,
               ),
-            PositionedDirectional(
-              start: 0,
-              end: 0,
-              bottom: 0,
-              child: IgnorePointer(
-                key: const ValueKey('quran-context-toolbar-visibility'),
-                ignoring: !toolbarVisible,
-                child: AnimatedSlide(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  offset: toolbarVisible ? Offset.zero : const Offset(0, .18),
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 160),
-                    opacity: toolbarVisible ? 1 : 0,
+            ),
+          ),
+          PositionedDirectional(
+            start: 0,
+            end: 0,
+            bottom: 0,
+            child: _QuranRevealed(
+              visibilityKey: const ValueKey('quran-normal-bottom-visibility'),
+              visible: normalControlsVisible,
+              hiddenOffset: const Offset(0, .18),
+              child: _QuranPanelBackdrop(
+                visible: true,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(12, 0, 12, bottomInset),
+                  child: Directionality(
+                    textDirection: TextDirection.rtl,
                     child: AnimatedBuilder(
                       animation: Listenable.merge([widget.audioAction]),
-                      builder: (context, _) => _MushafBottomToolbar(
-                        mode: toolbarMode,
-                        surahName:
-                            _window[_pageNumber]?.page?.primarySurah.nameArabic,
-                        pageNumber: _pageNumber,
-                        juzNumber: _window[_pageNumber]?.page?.juzNumber,
-                        saving: _savingAnnotation,
-                        copying: _copyingAyahs,
-                        loadingTafsir: _loadingTafsir,
-                        loadingTranslation: _loadingTranslation,
-                        audioAvailable: widget.audioAction != null,
-                        canListen:
-                            widget.repository != null &&
-                            (ayahSelectionActive ||
-                                _window[_pageNumber]?.page != null),
-                        listening:
-                            _requestingAudio ||
-                            widget.audioAction?.loadingAyah != null,
-                        canCancelListening:
-                            widget.audioAction?.loadingAyah != null,
-                        canSaveWordSelection:
-                            _wordAnchorKey != null && _wordExtentKey != null,
-                        onEnterWordHighlightMode: _enterWordHighlightMode,
-                        onCopyAyahSelection: _copyAyahSelection,
-                        onShareAyahSelection: _shareAyahSelection,
-                        onShowTafsirSelection: _showTafsirSelection,
-                        onShowTranslationSelection: _showTranslationSelection,
-                        onListenToAyahSelection: _listenToAyahSelection,
-                        onCancelListening: () =>
-                            widget.audioAction?.cancelDownload(),
-                        onSaveAyahSelection: _saveAyahSelection,
-                        onCancelWordHighlightMode: _cancelWordHighlightMode,
-                        onSaveWordSelection: _saveWordSelection,
-                        pageBookmarked: _pageBookmarked,
-                        onTogglePageBookmark: _togglePageBookmark,
-                        onToggleAyahBookmarks: _toggleAyahBookmarks,
-                        onClearAyahSelection: _clearAyahSelection,
-                        onShowReaderSettings: _showReaderSettings,
-                      ),
+                      builder: (context, _) =>
+                          _buildReadingControls(normalControlsVisible),
                     ),
                   ),
                 ),
               ),
             ),
-            if (widget.audioAction != null)
-              PositionedDirectional(
-                start: 0,
-                end: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  key: const ValueKey('quran-normal-bottom-visibility'),
-                  ignoring: !normalControlsVisible,
-                  child: AnimatedSlide(
-                    duration: const Duration(milliseconds: 170),
-                    curve: Curves.easeOutCubic,
-                    offset: normalControlsVisible
-                        ? Offset.zero
-                        : const Offset(0, .18),
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 150),
-                      opacity: normalControlsVisible ? 1 : 0,
-                      child: AnimatedBuilder(
-                        animation: widget.audioAction!,
-                        builder: (context, _) {
-                          final runtime = _audioRuntime;
-                          final controller = runtime?.controller;
-                          final metadata = controller?.metadata;
-                          final playbackActive =
-                              runtime?.hasActiveSharedMediaSession == true &&
-                              metadata != null;
-                          return QuranReaderPrimaryAudioBar(
-                            reciterName:
-                                runtime?.selectedReciter.nameArabic ??
-                                'اختيار القارئ',
-                            reciterEnabled: runtime != null,
-                            loading:
-                                _requestingAudio ||
-                                widget.audioAction?.loadingAyah != null,
-                            playing: runtime?.controller.isPlaying ?? false,
-                            playbackActive: playbackActive,
-                            currentTitle: metadata?.title,
-                            currentSubtitle: playbackActive
-                                ? '${metadata.album} · ${metadata.artist ?? runtime?.selectedReciter.nameArabic ?? ''}'
-                                : null,
-                            canPrevious:
-                                controller?.capabilities.canSkipToPrevious ??
-                                false,
-                            canNext:
-                                controller?.capabilities.canSkipToNext ?? false,
-                            onMediaInfo: _openPrimaryAudioInfo,
-                            onPlay: _togglePrimaryPlayback,
-                            onStop: _stopPrimaryPlayback,
-                            onPrevious: () =>
-                                unawaited(controller!.skipToPrevious()),
-                            onNext: () => unawaited(controller!.skipToNext()),
-                          );
-                        },
+          ),
+          PositionedDirectional(
+            start: 0,
+            end: 0,
+            bottom: 0,
+            child: IgnorePointer(
+              key: const ValueKey('quran-context-toolbar-visibility'),
+              ignoring: !contextPanelVisible,
+              child: _QuranPanelBackdrop(
+                visible: contextPanelVisible,
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(12, 0, 12, bottomInset),
+                  child: Directionality(
+                    textDirection: TextDirection.rtl,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 200),
+                      reverseDuration: const Duration(milliseconds: 150),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      layoutBuilder: (current, previous) => Stack(
+                        alignment: Alignment.bottomCenter,
+                        children: [...previous, ?current],
                       ),
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, .12),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: _wordHighlightMode
+                          ? QuranFloatingPanel(
+                              key: const ValueKey('quran-word-highlight'),
+                              child: QuranWordHighlightPanel(
+                                hasSelection:
+                                    _wordAnchorKey != null &&
+                                    _wordExtentKey != null,
+                                saving: _savingAnnotation,
+                                onCancel: _cancelWordHighlightMode,
+                                onContinue: _saveWordSelection,
+                              ),
+                            )
+                          : ayahSelectionActive
+                          ? QuranFloatingPanel(
+                              key: const ValueKey('quran-ayah-actions'),
+                              child: AnimatedBuilder(
+                                animation: Listenable.merge([
+                                  widget.audioAction,
+                                ]),
+                                builder: (context, _) => _buildAyahActions(),
+                              ),
+                            )
+                          : _tajweedGuideOpen
+                          ? QuranFloatingPanel(
+                              key: const ValueKey('quran-tajweed-guide-panel'),
+                              child: QuranTajweedPanel(
+                                selected: _tajweedRule,
+                                onSelected: (rule) =>
+                                    setState(() => _tajweedRule = rule),
+                                onClose: _closeTajweedGuide,
+                              ),
+                            )
+                          : const SizedBox.shrink(),
                     ),
                   ),
                 ),
               ),
-            if (_window[_pageNumber]?.page case final ribbonPage?)
-              IgnorePointer(
-                key: const ValueKey('quran-ribbon-visibility'),
-                ignoring: !normalControlsVisible,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 150),
-                  opacity: normalControlsVisible ? 1 : 0,
-                  child: LayoutBuilder(
-                    builder: (overlayContext, constraints) {
-                      final mediaPadding = MediaQuery.paddingOf(context);
-                      final safeInsets = mediaPadding.copyWith(
-                        top: math.max(mediaPadding.top, _topSafeInset),
-                      );
-                      final viewportRect = _MinimalMushafLayout.calculate(
-                        Size(constraints.maxWidth, constraints.maxHeight),
-                        safeInsets,
-                      ).quranViewportRect;
-                      final transform = QpcPageTransform.fit(
-                        sourceRect: _QpcPageViewport.displaySourceRectFor(
-                          ribbonPage,
-                        ),
-                        viewportRect: viewportRect,
-                        nonUniform: true,
-                      );
-                      QuranRibbonDropTarget? resolveTarget(
-                        Offset globalPosition,
-                      ) {
-                        final renderObject = overlayContext.findRenderObject();
-                        if (renderObject is! RenderBox) return null;
-                        return resolveQuranRibbonDropTarget(
-                          geometry: ribbonPage.geometry,
-                          transform: transform,
-                          viewportRect: viewportRect,
-                          localPosition: renderObject.globalToLocal(
-                            globalPosition,
-                          ),
-                        );
-                      }
-
-                      return _QuranRibbonInteractionLayer(
+            ),
+          ),
+          if (_tajweedRule case final rule?
+              when !contextPanelVisible && !normalControlsVisible)
+            Positioned(
+              left: 12,
+              right: 12,
+              bottom: bottomInset - 4,
+              child: Center(child: _buildTajweedLabel(rule)),
+            ),
+          if (_window[_pageNumber]?.page case final ribbonPage?)
+            IgnorePointer(
+              key: const ValueKey('quran-ribbon-visibility'),
+              ignoring: !normalControlsVisible,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 150),
+                opacity: normalControlsVisible ? 1 : 0,
+                child: LayoutBuilder(
+                  builder: (overlayContext, constraints) {
+                    final mediaPadding = MediaQuery.paddingOf(context);
+                    final safeInsets = mediaPadding.copyWith(
+                      top: math.max(mediaPadding.top, _topSafeInset),
+                    );
+                    final viewportRect = _MinimalMushafLayout.calculate(
+                      Size(constraints.maxWidth, constraints.maxHeight),
+                      safeInsets,
+                    ).quranViewportRect;
+                    final transform = QpcPageTransform.fit(
+                      sourceRect: _QpcPageViewport.displaySourceRectFor(
+                        ribbonPage,
+                      ),
+                      viewportRect: viewportRect,
+                      nonUniform: true,
+                    );
+                    QuranRibbonDropTarget? resolveTarget(
+                      Offset globalPosition,
+                    ) {
+                      final renderObject = overlayContext.findRenderObject();
+                      if (renderObject is! RenderBox) return null;
+                      return resolveQuranRibbonDropTarget(
                         geometry: ribbonPage.geometry,
                         transform: transform,
                         viewportRect: viewportRect,
-                        color: _quranReaderChromeColor(context),
-                        active: _activeRibbonReference != null,
-                        controlsHidden:
-                            _controlMode == _ReaderControlMode.immersiveHidden,
-                        resolveTarget: resolveTarget,
-                        onDrop: _commitRibbonDrop,
-                        onActivate: () {
-                          if (_controlMode ==
-                              _ReaderControlMode.immersiveHidden) {
-                            setState(
-                              () => _controlMode =
-                                  _ReaderControlMode.normalVisible,
-                            );
-                            return;
-                          }
-                          _showRibbonPlacementAlternatives(ribbonPage);
-                        },
-                        onPointerActiveChanged:
-                            _setSelectionHandlePointerActive,
+                        localPosition: renderObject.globalToLocal(
+                          globalPosition,
+                        ),
                       );
-                    },
-                  ),
-                ),
-              ),
-            Positioned(
-              top: _topSafeInset + 8,
-              left: 12,
-              bottom: widget.audioAction == null ? 12 : 88,
-              child: IgnorePointer(
-                key: const ValueKey('quran-tools-visibility'),
-                ignoring: !normalControlsVisible,
-                child: AnimatedSlide(
-                  duration: const Duration(milliseconds: 170),
-                  curve: Curves.easeOutCubic,
-                  offset: normalControlsVisible
-                      ? Offset.zero
-                      : const Offset(0, -.16),
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 150),
-                    opacity: normalControlsVisible ? 1 : 0,
-                    child: _QuranFloatingToolsMenu(
-                      buttonKey: _toolsButtonKey,
-                      menuKey: _toolsMenuKey,
-                      open: _toolsMenuOpen,
-                      wordMeaningsEnabled: _wordMeaningsEnabled,
-                      tafsirAvailable:
-                          widget.repository != null &&
-                          widget.tafsirProvider != null,
-                      translationAvailable:
-                          widget.repository != null &&
-                          widget.translationController != null,
-                      wordMeaningsAvailable: widget.repository != null,
-                      searchAvailable: widget.onOpenSearch != null,
-                      quickJumpAvailable: widget.onRequestQuickJump != null,
-                      onTasmee: tasmeeDebugEnabled && widget.repository != null
-                          ? () => _invokeToolsAction(
-                              () => unawaited(
-                                Navigator.of(context).push<void>(
-                                  MaterialPageRoute(
-                                    builder: (_) => TasmeeDebugScreen(
-                                      repository: widget.repository!,
-                                      start:
-                                          _anchorAyahKey ??
-                                          widget.initialAyahKey ??
-                                          const AyahKey(1, 1),
-                                      end: _extentAyahKey,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            )
-                          : null,
-                      onToggle: _toggleToolsMenu,
-                      pageBookmarked: _pageBookmarked,
-                      onOpenIndex: () => _invokeToolsAction(
-                        widget.onOpenIndex ??
-                            () => Navigator.of(context).maybePop(),
-                      ),
-                      onTogglePageBookmark: () =>
-                          _invokeToolsAction(_togglePageBookmark),
-                      onHighlight: () =>
-                          _invokeToolsAction(_enterWordHighlightMode),
-                      onTafsir: () => _invokeToolsAction(
-                        () => unawaited(_showTafsirSelection()),
-                      ),
-                      onTranslation: () => _invokeToolsAction(
-                        () => unawaited(_showTranslationSelection()),
-                      ),
-                      onWordMeanings: () => _invokeToolsAction(
-                        () => _setWordMeaningsEnabled(!_wordMeaningsEnabled),
-                      ),
-                      onTajweed: () => _invokeToolsAction(
-                        () => unawaited(_showTajweedGuide()),
-                      ),
-                      onSearch: () => _invokeToolsAction(widget.onOpenSearch!),
-                      onQuickJump: () =>
-                          _invokeToolsAction(() => unawaited(_openQuickJump())),
-                    ),
-                  ),
+                    }
+
+                    return _QuranRibbonInteractionLayer(
+                      geometry: ribbonPage.geometry,
+                      transform: transform,
+                      viewportRect: viewportRect,
+                      color: QuranReadingStyle.of(context).accent,
+                      active: _activeRibbonReference != null,
+                      controlsHidden:
+                          _controlMode == _ReaderControlMode.immersiveHidden,
+                      resolveTarget: resolveTarget,
+                      onDrop: _commitRibbonDrop,
+                      onActivate: () {
+                        if (_controlMode ==
+                            _ReaderControlMode.immersiveHidden) {
+                          setState(
+                            () =>
+                                _controlMode = _ReaderControlMode.normalVisible,
+                          );
+                          return;
+                        }
+                        _showRibbonPlacementAlternatives(ribbonPage);
+                      },
+                      onPointerActiveChanged: _setSelectionHandlePointerActive,
+                    );
+                  },
                 ),
               ),
             ),
-          ],
-        ),
+        ],
       );
     }
     return ValueListenableBuilder<WordKey?>(
       valueListenable: _meaningSelection,
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: overlay,
-        child: ColoredBox(color: colors.background, child: content),
+        child: ColoredBox(
+          color: QuranReadingStyle.of(context).page,
+          child: content,
+        ),
       ),
       builder: (context, selectedMeaningWord, child) => PopScope(
-        canPop: selectedMeaningWord == null,
+        canPop:
+            selectedMeaningWord == null &&
+            !_tajweedGuideOpen &&
+            _tajweedRule == null,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _meaningSelection.dismiss();
+          if (didPop) return;
+          _meaningSelection.dismiss();
+          if (_tajweedGuideOpen) {
+            _closeTajweedGuide();
+          } else {
+            _clearTajweedRule();
+          }
         },
         child: child!,
       ),
     );
   }
+
+  void _openTasmeeDebug() {
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => TasmeeDebugScreen(
+            repository: widget.repository!,
+            start:
+                _anchorAyahKey ?? widget.initialAyahKey ?? const AyahKey(1, 1),
+            end: _extentAyahKey,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTajweedLabel(int rule) => Directionality(
+    textDirection: TextDirection.rtl,
+    child: QuranTajweedRuleLabel(
+      rule: quranTajweedRules[rule],
+      onOpen: _openTajweedGuide,
+      onClear: _clearTajweedRule,
+    ),
+  );
+
+  Widget _buildReadingControls(bool visible) {
+    final runtime = _audioRuntime;
+    final controller = runtime?.controller;
+    final metadata = controller?.metadata;
+    final playbackActive =
+        runtime?.hasActiveSharedMediaSession == true && metadata != null;
+    final loading = _requestingAudio || widget.audioAction?.loadingAyah != null;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (_liveTranslationVisible && visible) ...[
+          _QuranLiveTranslationCard(
+            keyValue: _liveTranslationAyah,
+            entry: _liveTranslation,
+            loading: _liveTranslationLoading,
+            responsePhase: _readerPlaybackSnapshot?.isUserResponse ?? false,
+            sourceTitle: widget.translationController?.spec.title ?? 'الترجمة',
+            onClose: _toggleLiveTranslation,
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (_tajweedRule case final rule? when visible) ...[
+          _buildTajweedLabel(rule),
+          const SizedBox(height: 10),
+        ],
+        if (playbackActive) ...[
+          QuranReaderPrimaryAudioBar(
+            reciterName: runtime!.selectedReciter.nameArabic,
+            reciterEnabled: true,
+            loading: loading,
+            playing: runtime.controller.isPlaying,
+            playbackActive: true,
+            currentTitle: metadata.title,
+            currentSubtitle:
+                '${metadata.album} · '
+                '${metadata.artist ?? runtime.selectedReciter.nameArabic}',
+            canPrevious: controller!.capabilities.canSkipToPrevious,
+            canNext: controller.capabilities.canSkipToNext,
+            onMediaInfo: _openPrimaryAudioInfo,
+            onPlay: _togglePrimaryPlayback,
+            onStop: _stopPrimaryPlayback,
+            onPrevious: () => unawaited(controller.skipToPrevious()),
+            onNext: () => unawaited(controller.skipToNext()),
+          ),
+          const SizedBox(height: 8),
+        ],
+        QuranFloatingPanel(
+          surfaceKey: const ValueKey('quran-bottom-surface'),
+          child: QuranReaderControlPanel(
+            pageNumber: _pageNumber,
+            pageCount: widget.manifest.pageCount,
+            onPageChosen: (page) => unawaited(_openChosenPage(page)),
+            onQuickJump: widget.onRequestQuickJump == null
+                ? null
+                : _openQuickJump,
+            reciterName: widget.audioAction == null || playbackActive
+                ? null
+                : runtime?.selectedReciter.nameArabic ?? 'اختيار القارئ',
+            onReciter: runtime == null ? null : _showReciterSelector,
+            tools: [
+              if (widget.audioAction != null)
+                QuranTool(
+                  key: playbackActive
+                      ? const ValueKey('quran-open-player')
+                      : const ValueKey('quran-primary-play'),
+                  glyph: QuranGlyph.headphones,
+                  label: 'استماع',
+                  hint: loading ? 'إلغاء التجهيز' : null,
+                  active: playbackActive,
+                  busy: loading,
+                  onPressed: playbackActive
+                      ? _openPrimaryAudioInfo
+                      : _togglePrimaryPlayback,
+                ),
+              QuranTool(
+                key: const ValueKey('quran-tool-meanings'),
+                glyph: QuranGlyph.meanings,
+                label: 'المعاني',
+                hint: 'معاني الكلمات',
+                active: _wordMeaningsEnabled,
+                onPressed: widget.repository == null ? null : _showPageMeanings,
+              ),
+              QuranTool(
+                key: const ValueKey('quran-tool-tajweed'),
+                glyph: QuranGlyph.tajweed,
+                label: 'التجويد',
+                hint: 'أحكام التجويد',
+                active: _tajweedRule != null,
+                onPressed: _openTajweedGuide,
+              ),
+              QuranTool(
+                key: const ValueKey('quran-tool-highlight'),
+                glyph: QuranGlyph.highlight,
+                label: 'تمييز',
+                onPressed: _enterWordHighlightMode,
+              ),
+              QuranTool(
+                key: const ValueKey('quran-tool-search'),
+                glyph: QuranGlyph.search,
+                label: 'بحث',
+                hint: 'البحث',
+                onPressed: widget.onOpenSearch,
+              ),
+              QuranTool(
+                key: const ValueKey('quran-tool-display'),
+                glyph: QuranGlyph.display,
+                label: 'العرض',
+                hint: 'إعدادات القراءة',
+                onPressed: _showReaderSettings,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAyahActions() => QuranAyahActionsPanel(
+    title: _selectionTitle(),
+    saving: _savingAnnotation,
+    copying: _copyingAyahs,
+    loadingTafsir: _loadingTafsir,
+    loadingTranslation: _loadingTranslation,
+    listening: _requestingAudio || widget.audioAction?.loadingAyah != null,
+    canCancelListening: widget.audioAction?.loadingAyah != null,
+    onListen: widget.audioAction == null || widget.repository == null
+        ? null
+        : _listenToAyahSelection,
+    onCancelListening: () => widget.audioAction?.cancelDownload(),
+    reciterName: _audioRuntime?.selectedReciter.nameArabic,
+    onReciter: _showReciterSelector,
+    onTafsir: _showTafsirSelection,
+    onTranslation: _showTranslationSelection,
+    onHighlight: _saveAyahSelection,
+    onSave: _toggleAyahBookmarks,
+    onCopy: _copyAyahSelection,
+    onShare: _shareAyahSelection,
+    onClose: _clearAyahSelection,
+  );
 
   void _dismissMeaningAfterOutsideTap(WordKey selectedWord) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -2877,7 +2982,9 @@ final class _QpcPageSlot {
 final class _FullScreenMushafLayout extends StatelessWidget {
   const _FullScreenMushafLayout({
     required this.page,
-    required this.darkShaderProgram,
+    required this.shaderProgram,
+    required this.tajweedRule,
+    required this.coveredBottom,
     required this.anchorAyahKey,
     required this.extentAyahKey,
     required this.wordAnchorKey,
@@ -2904,13 +3011,20 @@ final class _FullScreenMushafLayout extends StatelessWidget {
   });
 
   final QpcPreparedPage page;
-  final ui.FragmentProgram? darkShaderProgram;
+  final ui.FragmentProgram? shaderProgram;
+
+  /// The only Tajweed colour to keep lit, or null for the whole key.
+  final int? tajweedRule;
+
+  /// Height of the panel over the page. The page moves up just enough to keep
+  /// the end of the selection in sight.
+  final double coveredBottom;
   final AyahKey? anchorAyahKey;
   final AyahKey? extentAyahKey;
   final WordKey? wordAnchorKey;
   final WordKey? wordExtentKey;
   final bool wordHighlightMode;
-  final Map<WordKey, _ResolvedWordMeaning> wordMeanings;
+  final Map<WordKey, QuranWordMeaningMatch> wordMeanings;
   final QuranMeaningSelectionController meaningSelection;
   final List<QuranAnnotation> annotations;
   final AyahKey? navigationFocusAyahKey;
@@ -2934,19 +3048,23 @@ final class _FullScreenMushafLayout extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.appColors;
-    final requestedDark = Theme.of(context).brightness == Brightness.dark;
-    final dark = requestedDark && darkShaderProgram != null;
-    final paperColor = dark
-        ? colors.surface
-        : requestedDark
+    final style = QuranReadingStyle.of(context);
+    final requestedDark = style.dark;
+    final dark = requestedDark && shaderProgram != null;
+    // Without the palette shader the printed colours need light paper.
+    final paperColor = requestedDark && !dark
         ? AppPalette.rafiqiLightCardSurface
-        : colors.surface;
+        : style.page;
     final inkColor = requestedDark && !dark
         ? AppPalette.rafiqiLightPrimary
-        : colors.textPrimary;
+        : style.text;
     final highlightColor = requestedDark && !dark
         ? AppPalette.rafiqiLightPrimary
-        : colors.primary;
+        : style.accent;
+    final washColor = requestedDark && !dark
+        ? const Color(0xFFF0E6CC)
+        : style.meaningWash;
+    final orderedMeanings = orderedPageMeanings(wordMeanings);
     return LayoutBuilder(
       builder: (context, box) {
         final size = Size(box.maxWidth, box.maxHeight);
@@ -2959,6 +3077,39 @@ final class _FullScreenMushafLayout extends StatelessWidget {
         );
         AyahKey? ayahAtPosition(Offset position) =>
             page.geometry.ayahAt(qpcTransform.toCanonical(position));
+        // A finger often rests between two lines: a long press takes the ayah
+        // of the nearest word there instead of doing nothing.
+        AyahKey? ayahNearPosition(Offset position) {
+          final exact = ayahAtPosition(position);
+          if (exact != null) return exact;
+          final point = qpcTransform.toCanonical(position);
+          AyahKey? nearest;
+          var shortest = _longPressSlack;
+          void consider(Rect rect, AyahKey key) {
+            final dx = math.max(
+              0.0,
+              math.max(rect.left - point.dx, point.dx - rect.right),
+            );
+            final dy = math.max(
+              0.0,
+              math.max(rect.top - point.dy, point.dy - rect.bottom),
+            );
+            final distance = math.sqrt(dx * dx + dy * dy);
+            if (distance < shortest) {
+              shortest = distance;
+              nearest = key;
+            }
+          }
+
+          for (final word in page.geometry.wordRegions) {
+            consider(word.bounds.rect, word.key.ayahKey);
+          }
+          for (final marker in page.geometry.ayahMarkerRegions) {
+            consider(marker.bounds.rect, marker.key);
+          }
+          return nearest;
+        }
+
         WordKey? wordAtPosition(Offset position) {
           final point = qpcTransform.toCanonical(position);
           for (final word in page.geometry.wordRegions) {
@@ -2967,7 +3118,8 @@ final class _FullScreenMushafLayout extends StatelessWidget {
           return null;
         }
 
-        return Semantics(
+        final lift = _selectionLift(size, qpcTransform);
+        final mushaf = Semantics(
           label:
               'صفحة ${ArabicNumerals.integer(page.geometry.pageNumber, groupThousands: false)}، '
               'سورة ${page.primarySurah.nameArabic}',
@@ -2989,20 +3141,39 @@ final class _FullScreenMushafLayout extends StatelessWidget {
                 if (word != null) onLongPressWord(word);
                 return;
               }
-              final ayah = ayahAtPosition(details.localPosition);
+              final ayah = ayahNearPosition(details.localPosition);
               if (ayah != null) onLongPressAyah(ayah);
             },
             child: Stack(
               fit: StackFit.expand,
               children: [
-                ColoredBox(color: paperColor),
+                _PaperBackground(
+                  color: paperColor,
+                  spineOnLeft: page.geometry.pageNumber.isOdd,
+                ),
+                // Under the letters: a meaning warms the paper, not the ink.
+                IgnorePointer(
+                  child: CustomPaint(
+                    key: const ValueKey('quran-word-meaning-washes'),
+                    painter: QuranWordMeaningWashPainter(
+                      meanings: wordMeanings,
+                      regions: page.geometry.wordRegions,
+                      transform: qpcTransform,
+                      color: washColor,
+                    ),
+                  ),
+                ),
                 ExcludeSemantics(
                   child: RepaintBoundary(
                     child: _QpcPageViewport(
                       image: page.image,
-                      imageRect: page.geometry.imageRect,
+                      geometry: page.geometry,
                       transform: qpcTransform,
-                      darkShaderProgram: dark ? darkShaderProgram : null,
+                      shaderProgram: requestedDark && !dark
+                          ? null
+                          : shaderProgram,
+                      lightPaper: !dark,
+                      tajweedRule: tajweedRule,
                     ),
                   ),
                 ),
@@ -3012,19 +3183,6 @@ final class _FullScreenMushafLayout extends StatelessWidget {
                       annotations: annotations,
                       geometry: page.geometry,
                       transform: qpcTransform,
-                    ),
-                  ),
-                ),
-                IgnorePointer(
-                  child: CustomPaint(
-                    key: const ValueKey('quran-word-meaning-underlines'),
-                    painter: _WordMeaningUnderlinePainter(
-                      meanings: wordMeanings,
-                      regions: page.geometry.wordRegions,
-                      transform: qpcTransform,
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? const Color(0xFFD1B878)
-                          : const Color(0xFFB39A62),
                     ),
                   ),
                 ),
@@ -3109,23 +3267,60 @@ final class _FullScreenMushafLayout extends StatelessWidget {
                 ValueListenableBuilder<WordKey?>(
                   valueListenable: meaningSelection,
                   builder: (context, selectedMeaningWord, _) {
-                    final selectedMeaning = selectedMeaningWord == null
+                    final match = selectedMeaningWord == null
                         ? null
                         : wordMeanings[selectedMeaningWord];
-                    if (selectedMeaning == null ||
-                        selectedMeaningWord == null) {
-                      return const SizedBox.shrink();
+                    final position = orderedMeanings.indexWhere(
+                      (entry) => identical(entry.$1, match),
+                    );
+                    final open = match != null && selectedMeaningWord != null;
+                    WordKey? firstWordAt(int index) =>
+                        index < 0 || index >= orderedMeanings.length
+                        ? null
+                        : orderedMeanings[index].$2.first;
+                    VoidCallback? step(int index) {
+                      final word = firstWordAt(index);
+                      return word == null
+                          ? null
+                          : () => meaningSelection.select(word);
                     }
-                    return QuranAnchoredMeaningPopup(
-                      anchorRect: _meaningAnchorRect(
-                        page.geometry,
-                        selectedMeaningWord,
-                        selectedMeaning.match,
-                        qpcTransform,
-                      ),
-                      match: selectedMeaning.match,
-                      onTapOutside: () =>
-                          onMeaningTapOutside(selectedMeaningWord),
+
+                    return Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        IgnorePointer(
+                          child: _MeaningSpotlight(
+                            open: open,
+                            color: paperColor,
+                            lit: open
+                                ? meaningWashRects(
+                                    page.geometry.wordRegions,
+                                    orderedMeanings[position].$2,
+                                    qpcTransform,
+                                  )
+                                : const [],
+                          ),
+                        ),
+                        if (open)
+                          QuranAnchoredMeaningPopup(
+                            anchorRect: _meaningAnchorRect(
+                              page.geometry,
+                              selectedMeaningWord,
+                              match,
+                              qpcTransform,
+                            ),
+                            match: match,
+                            showSourceText: false,
+                            steps: QuranMeaningSteps(
+                              position: position + 1,
+                              total: orderedMeanings.length,
+                              onPrevious: step(position - 1),
+                              onNext: step(position + 1),
+                            ),
+                            onTapOutside: () =>
+                                onMeaningTapOutside(selectedMeaningWord),
+                          ),
+                      ],
                     );
                   },
                 ),
@@ -3133,7 +3328,6 @@ final class _FullScreenMushafLayout extends StatelessWidget {
                   surahName: page.primarySurah.nameArabic,
                   pageNumber: page.geometry.pageNumber,
                   juzNumber: page.juzNumber,
-                  backgroundColor: paperColor,
                   textColor: inkColor,
                   safeInsets: safeInsets,
                   playbackHighlightListenable: playbackHighlightListenable,
@@ -3142,7 +3336,42 @@ final class _FullScreenMushafLayout extends StatelessWidget {
             ),
           ),
         );
+        return ColoredBox(
+          color: paperColor,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: lift),
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            child: mushaf,
+            builder: (context, value, child) =>
+                Transform.translate(offset: Offset(0, -value), child: child),
+          ),
+        );
       },
+    );
+  }
+
+  double _selectionLift(Size size, QpcPageTransform transform) {
+    if (coveredBottom <= 0) return 0;
+    final rects = <Rect>[];
+    if (wordExtentKey case final word?) {
+      for (final region in page.geometry.wordRegions) {
+        if (region.key == word) rects.add(region.bounds.rect);
+      }
+    } else if (extentAyahKey case final ayah?) {
+      for (final region in page.geometry.ayahRegions) {
+        if (region.key == ayah) {
+          rects.addAll([for (final line in region.lineBounds) line.rect]);
+        }
+      }
+    }
+    if (rects.isEmpty) return 0;
+    final bottom = rects
+        .map((rect) => transform.rectToScreen(rect).bottom)
+        .reduce(math.max);
+    return (bottom + 30 - (size.height - coveredBottom)).clamp(
+      0.0,
+      coveredBottom,
     );
   }
 }
@@ -3170,7 +3399,6 @@ final class _MinimalMushafFooter extends StatelessWidget {
     required this.surahName,
     required this.pageNumber,
     required this.juzNumber,
-    required this.backgroundColor,
     required this.textColor,
     required this.safeInsets,
     required this.playbackHighlightListenable,
@@ -3181,7 +3409,6 @@ final class _MinimalMushafFooter extends StatelessWidget {
   final String surahName;
   final int pageNumber;
   final int juzNumber;
-  final Color backgroundColor;
   final Color textColor;
   final EdgeInsets safeInsets;
   final ValueListenable<QuranLiveHighlight?>? playbackHighlightListenable;
@@ -3193,60 +3420,49 @@ final class _MinimalMushafFooter extends StatelessWidget {
     bottom: safeInsets.bottom,
     height: height,
     child: IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: backgroundColor.withValues(alpha: .92),
-          border: Border(
-            top: BorderSide(
-              color: AppPalette.rafiqiLightPrimary.withValues(alpha: .55),
-              width: .75,
-            ),
-          ),
+      child: DefaultTextStyle(
+        style: TextStyle(
+          color: textColor.withValues(alpha: .62),
+          fontFamily: AppFonts.thmanyahSans,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+          height: 1,
         ),
-        child: DefaultTextStyle(
-          style: TextStyle(
-            color: textColor.withValues(alpha: .82),
-            fontFamily: AppFonts.thmanyahSans,
-            fontSize: 11.5,
-            fontWeight: FontWeight.w500,
-            height: 1,
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              Padding(
-                padding: EdgeInsets.only(
-                  left: safeInsets.left + 8,
-                  right: safeInsets.right + 8,
-                ),
-                child: Row(
-                  textDirection: TextDirection.ltr,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'الجزء ${ArabicNumerals.integer(juzNumber, groupThousands: false)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.left,
-                        textScaler: TextScaler.noScaling,
-                      ),
-                    ),
-                    const SizedBox(width: 56),
-                    Expanded(
-                      child: Text(
-                        'سورة $surahName',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        textScaler: TextScaler.noScaling,
-                      ),
-                    ),
-                  ],
-                ),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Padding(
+              padding: EdgeInsets.only(
+                left: safeInsets.left + 16,
+                right: safeInsets.right + 16,
               ),
-              Center(child: _buildCenter()),
-            ],
-          ),
+              child: Row(
+                textDirection: TextDirection.ltr,
+                children: [
+                  Expanded(
+                    child: Text(
+                      'الجزء ${ArabicNumerals.integer(juzNumber, groupThousands: false)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.left,
+                      textScaler: TextScaler.noScaling,
+                    ),
+                  ),
+                  const SizedBox(width: 56),
+                  Expanded(
+                    child: Text(
+                      'سورة $surahName',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      textScaler: TextScaler.noScaling,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Center(child: _buildCenter()),
+          ],
         ),
       ),
     ),
@@ -3513,6 +3729,9 @@ List<QuranRibbonReference> quranSecondaryRibbonReferences(
     : List<QuranRibbonReference>.unmodifiable(
         references.where((reference) => reference.id != activeReferenceId),
       );
+
+/// How far from a word, in page pixels, a long press still finds its ayah.
+const _longPressSlack = 48.0;
 
 @visibleForTesting
 const quranRibbonIdleOpacity = .30;
@@ -4478,9 +4697,11 @@ double _squaredDistanceToRect(Offset point, Rect bounds) {
 final class _QpcPageViewport extends StatelessWidget {
   const _QpcPageViewport({
     required this.image,
-    required this.imageRect,
+    required this.geometry,
     required this.transform,
-    this.darkShaderProgram,
+    required this.lightPaper,
+    this.shaderProgram,
+    this.tajweedRule,
   });
 
   static const _stableDisplaySourceRect = Rect.fromLTRB(90, 70, 1110, 1660);
@@ -4502,33 +4723,39 @@ final class _QpcPageViewport extends StatelessWidget {
   }
 
   final ui.Image image;
-  final Rect imageRect;
+  final QpcPageGeometry geometry;
   final QpcPageTransform transform;
-  final ui.FragmentProgram? darkShaderProgram;
+  final bool lightPaper;
+
+  /// Null draws the page exactly as it was printed.
+  final ui.FragmentProgram? shaderProgram;
+  final int? tajweedRule;
 
   @override
   Widget build(BuildContext context) {
-    final program = darkShaderProgram;
+    final program = shaderProgram;
     if (program == null) {
       return CustomPaint(
-        painter: _QpcLightPagePainter(
+        painter: _QpcPagePainter(
           image: image,
-          imageRect: imageRect,
+          imageRect: geometry.imageRect,
           transform: transform,
         ),
       );
     }
-    return _DarkQpcPageImage(
+    return _ShadedQpcPageImage(
       image: image,
-      imageRect: imageRect,
+      geometry: geometry,
       program: program,
       transform: transform,
+      lightPaper: lightPaper,
+      tajweedRule: tajweedRule,
     );
   }
 }
 
-final class _QpcLightPagePainter extends CustomPainter {
-  const _QpcLightPagePainter({
+final class _QpcPagePainter extends CustomPainter {
+  const _QpcPagePainter({
     required this.image,
     required this.imageRect,
     required this.transform,
@@ -4557,101 +4784,328 @@ final class _QpcLightPagePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_QpcLightPagePainter old) =>
+  bool shouldRepaint(_QpcPagePainter old) =>
       !identical(old.image, image) ||
       old.imageRect != imageRect ||
       old.transform != transform;
 }
 
-final class _DarkQpcPageImage extends StatefulWidget {
-  const _DarkQpcPageImage({
+final class _ShadedQpcPageImage extends StatefulWidget {
+  const _ShadedQpcPageImage({
     required this.image,
-    required this.imageRect,
+    required this.geometry,
     required this.program,
     required this.transform,
+    required this.lightPaper,
+    required this.tajweedRule,
   });
 
   final ui.Image image;
-  final Rect imageRect;
+  final QpcPageGeometry geometry;
   final ui.FragmentProgram program;
   final QpcPageTransform transform;
+  final bool lightPaper;
+  final int? tajweedRule;
 
   @override
-  State<_DarkQpcPageImage> createState() => _DarkQpcPageImageState();
+  State<_ShadedQpcPageImage> createState() => _ShadedQpcPageImageState();
 }
 
-class _DarkQpcPageImageState extends State<_DarkQpcPageImage> {
-  late ui.FragmentShader _shader = widget.program.fragmentShader();
+class _ShadedQpcPageImageState extends State<_ShadedQpcPageImage> {
+  ui.Image? _inked;
+  Rect _inkedRect = Rect.zero;
 
   @override
-  void didUpdateWidget(_DarkQpcPageImage oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.program, widget.program)) {
-      _shader.dispose();
-      _shader = widget.program.fragmentShader();
+  void didUpdateWidget(_ShadedQpcPageImage old) {
+    super.didUpdateWidget(old);
+    if (!identical(old.image, widget.image) ||
+        !identical(old.program, widget.program) ||
+        !identical(old.geometry, widget.geometry) ||
+        old.transform.sourceRect != widget.transform.sourceRect ||
+        old.lightPaper != widget.lightPaper ||
+        old.tajweedRule != widget.tajweedRule) {
+      _dropInked();
     }
   }
 
   @override
   void dispose() {
-    _shader.dispose();
+    _dropInked();
     super.dispose();
   }
 
+  void _dropInked() {
+    _inked?.dispose();
+    _inked = null;
+  }
+
+  /// Inks the visible part of the page once, pixel for pixel. The palette can
+  /// only tell colours apart on untouched pixels, and scaling the result
+  /// afterwards keeps the letters smooth.
+  ui.Image? _ink() {
+    final imageRect = widget.geometry.imageRect;
+    final visible = imageRect.intersect(widget.transform.sourceRect);
+    if (visible.isEmpty) return null;
+    final local = visible.shift(-imageRect.topLeft);
+    final crop = Rect.fromLTRB(
+      local.left.floorToDouble(),
+      local.top.floorToDouble(),
+      math.min(local.right.ceilToDouble(), imageRect.width.ceilToDouble()),
+      math.min(local.bottom.ceilToDouble(), imageRect.height.ceilToDouble()),
+    );
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder)..translate(-crop.left, -crop.top);
+    final shaders = <ui.FragmentShader>[];
+    try {
+      _paintInk(canvas, crop, shaders);
+      final picture = recorder.endRecording();
+      try {
+        _inkedRect = crop.shift(imageRect.topLeft);
+        return picture.toImageSync(crop.width.toInt(), crop.height.toInt());
+      } finally {
+        picture.dispose();
+      }
+    } finally {
+      for (final shader in shaders) {
+        shader.dispose();
+      }
+    }
+  }
+
+  void _paintInk(Canvas canvas, Rect crop, List<ui.FragmentShader> shaders) {
+    final image = widget.image;
+    final origin = widget.geometry.imageRect.topLeft;
+    void ink(Rect rect, {Offset center = Offset.zero, Size plate = Size.zero}) {
+      // One shader for each piece: not every backend copies the uniforms.
+      final shader = widget.program.fragmentShader()
+        ..setFloat(0, image.width.toDouble())
+        ..setFloat(1, image.height.toDouble())
+        ..setFloat(2, (widget.tajweedRule ?? -1).toDouble())
+        ..setFloat(3, widget.lightPaper ? 1 : 0)
+        ..setFloat(4, center.dx)
+        ..setFloat(5, center.dy)
+        ..setFloat(6, plate.width)
+        ..setFloat(7, plate.height)
+        ..setImageSampler(0, image);
+      shaders.add(shader);
+      canvas.drawRect(rect, Paint()..shader = shader);
+    }
+
+    // Surah headings carry their own painted plate, so they are drawn as
+    // printed, only a little dimmer at night.
+    final headings = [
+      for (final region in widget.geometry.surahHeadings)
+        if (region.bounds.rect.shift(-origin).inflate(2).intersect(crop)
+            case final plate when !plate.isEmpty)
+          plate,
+    ];
+    // Each ayah marker is inked on its own: its number and its ornament share
+    // one colour in the page image.
+    final markers = [
+      for (final region in widget.geometry.ayahMarkerRegions)
+        if (_markerRect(region).shift(-origin) case final marker
+            when marker.overlaps(crop))
+          (region.bounds.rect.shift(-origin), marker.intersect(crop)),
+    ];
+    canvas.save();
+    for (final rect in headings.followedBy(markers.map((item) => item.$2))) {
+      canvas.clipRect(rect, clipOp: ui.ClipOp.difference, doAntiAlias: false);
+    }
+    ink(crop);
+    canvas.restore();
+    for (final (bounds, rect) in markers) {
+      ink(
+        rect,
+        center: bounds.center + Offset(bounds.width * .058, 6.9),
+        plate: Size(math.min(22, bounds.width * .385), 18.5),
+      );
+    }
+    final printed = Paint()..filterQuality = FilterQuality.none;
+    if (!widget.lightPaper) {
+      printed.colorFilter = const ColorFilter.mode(
+        Color(0xFFD9D5C8),
+        BlendMode.modulate,
+      );
+    }
+    for (final plate in headings) {
+      canvas.drawImageRect(image, plate, plate, printed);
+    }
+  }
+
+  /// The marker reaches a little below its region. Whole pixels, so the pieces
+  /// of the page meet without a seam.
+  static Rect _markerRect(QpcAyahMarkerRegion region) {
+    final bounds = region.bounds.rect;
+    return Rect.fromLTRB(
+      (bounds.left - 2).floorToDouble(),
+      (bounds.top - 2).floorToDouble(),
+      (bounds.right + 3).ceilToDouble(),
+      (bounds.bottom + 11).ceilToDouble(),
+    );
+  }
+
   @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _QpcDarkPalettePainter(
-      image: widget.image,
-      imageRect: widget.imageRect,
-      shader: _shader,
-      transform: widget.transform,
+  Widget build(BuildContext context) {
+    final inked = _inked ??= _ink();
+    if (inked == null) return const SizedBox.expand();
+    return CustomPaint(
+      painter: _QpcPagePainter(
+        image: inked,
+        imageRect: _inkedRect,
+        transform: widget.transform,
+      ),
+    );
+  }
+}
+
+/// The paper of one page, with the soft shade of the binding on its inner edge.
+final class _PaperBackground extends StatelessWidget {
+  const _PaperBackground({required this.color, required this.spineOnLeft});
+
+  final Color color;
+  final bool spineOnLeft;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = QuranReadingStyle.of(context).dark;
+    final shade = dark ? Colors.black : const Color(0xFF5C481E);
+    return ColoredBox(
+      color: color,
+      child: Align(
+        alignment: spineOnLeft ? Alignment.centerLeft : Alignment.centerRight,
+        child: SizedBox(
+          width: 56,
+          height: double.infinity,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: spineOnLeft
+                    ? Alignment.centerLeft
+                    : Alignment.centerRight,
+                end: spineOnLeft ? Alignment.centerRight : Alignment.centerLeft,
+                colors: [
+                  shade.withValues(alpha: dark ? .36 : .13),
+                  shade.withValues(alpha: dark ? .1 : .04),
+                  shade.withValues(alpha: 0),
+                ],
+                stops: const [0, .36, 1],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Fades and slides a set of controls in and out, and stops taking touches
+/// while it is hidden.
+final class _QuranRevealed extends StatelessWidget {
+  const _QuranRevealed({
+    required this.visibilityKey,
+    required this.visible,
+    required this.hiddenOffset,
+    required this.child,
+  });
+
+  final Key visibilityKey;
+  final bool visible;
+  final Offset hiddenOffset;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+    key: visibilityKey,
+    ignoring: !visible,
+    child: AnimatedSlide(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      offset: visible ? Offset.zero : hiddenOffset,
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 160),
+        opacity: visible ? 1 : 0,
+        child: child,
+      ),
     ),
   );
 }
 
-final class _QpcDarkPalettePainter extends CustomPainter {
-  const _QpcDarkPalettePainter({
-    required this.image,
-    required this.imageRect,
-    required this.shader,
-    required this.transform,
-  });
+/// Lets the page dissolve under the controls instead of colliding with them.
+final class _QuranEdgeFade extends StatelessWidget {
+  const _QuranEdgeFade({required this.visible, required this.top});
 
-  final ui.Image image;
-  final Rect imageRect;
-  final ui.FragmentShader shader;
-  final QpcPageTransform transform;
+  final bool visible;
+  final double top;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    shader
-      ..setFloat(0, image.width.toDouble())
-      ..setFloat(1, image.height.toDouble())
-      ..setImageSampler(0, image);
-    canvas
-      ..save()
-      ..clipRect(transform.destinationRect)
-      ..translate(
-        transform.destinationRect.left -
-            transform.sourceRect.left * transform.scaleX,
-        transform.destinationRect.top -
-            transform.sourceRect.top * transform.scaleY,
-      )
-      ..scale(transform.scaleX, transform.scaleY)
-      ..translate(imageRect.left, imageRect.top)
-      ..drawRect(
-        Offset.zero & Size(image.width.toDouble(), image.height.toDouble()),
-        Paint()..shader = shader,
-      )
-      ..restore();
+  Widget build(BuildContext context) {
+    final page = QuranReadingStyle.of(context).page;
+    final clear = page.withValues(alpha: 0);
+    return IgnorePointer(
+      child: AnimatedOpacity(
+        duration: const Duration(milliseconds: 160),
+        opacity: visible ? 1 : 0,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            height: top + QuranReaderTopBar.height + 34,
+            width: double.infinity,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [page, page, clear],
+                  stops: const [0, .68, 1],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+/// The same dissolve behind a panel at the bottom, as tall as the panel is.
+final class _QuranPanelBackdrop extends StatelessWidget {
+  const _QuranPanelBackdrop({required this.visible, required this.child});
+
+  final bool visible;
+  final Widget child;
 
   @override
-  bool shouldRepaint(_QpcDarkPalettePainter oldDelegate) =>
-      !identical(oldDelegate.image, image) ||
-      oldDelegate.imageRect != imageRect ||
-      !identical(oldDelegate.shader, shader) ||
-      oldDelegate.transform != transform;
+  Widget build(BuildContext context) {
+    final page = QuranReadingStyle.of(context).page;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned(
+          top: -46,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          child: IgnorePointer(
+            child: AnimatedOpacity(
+              duration: const Duration(milliseconds: 180),
+              opacity: visible ? 1 : 0,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [page.withValues(alpha: 0), page, page],
+                    stops: const [0, .3, 1],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        child,
+      ],
+    );
+  }
 }
 
 final class _LivePlaybackHighlightOverlay extends StatelessWidget {
@@ -4857,14 +5311,6 @@ final class _WordSelectionPainter extends CustomPainter {
       old.transform != transform;
 }
 
-@immutable
-final class _ResolvedWordMeaning {
-  const _ResolvedWordMeaning({required this.match, required this.underlineY});
-
-  final QuranWordMeaningMatch match;
-  final double underlineY;
-}
-
 QpcWordRegion? _wordRegionFor(QpcPageGeometry geometry, WordKey key) {
   for (final region in geometry.wordRegions) {
     if (region.key == key) return region;
@@ -4872,49 +5318,71 @@ QpcWordRegion? _wordRegionFor(QpcPageGeometry geometry, WordKey key) {
   return null;
 }
 
-Map<WordKey, double> resolveSafeMeaningUnderlineYs(
+/// The words of a phrase that has a meaning, or none when the page is missing
+/// one of them: half a phrase is never marked.
+@visibleForTesting
+Set<WordKey> resolveMeaningWords(
   QpcPageGeometry geometry,
   AyahKey ayahKey,
   QuranWordMeaningMatch match,
 ) {
-  final resolved = <WordKey, double>{};
+  final words = <WordKey>{};
   for (
     var wordNumber = match.startWord;
     wordNumber <= match.endWord;
     wordNumber++
   ) {
     final key = WordKey.fromAyah(ayahKey, wordNumber);
-    final region = _wordRegionFor(geometry, key);
-    final underlineY = region == null
-        ? null
-        : _safeMeaningUnderlineY(geometry, region);
-    if (underlineY == null) return const {};
-    resolved[key] = underlineY;
+    if (_wordRegionFor(geometry, key) == null) return const {};
+    words.add(key);
   }
-  return Map.unmodifiable(resolved);
+  return Set.unmodifiable(words);
 }
 
-double? _safeMeaningUnderlineY(QpcPageGeometry geometry, QpcWordRegion region) {
-  final rect = region.bounds.rect;
-  const gap = 2.5;
-  const clearance = 1.75;
-  final candidate = rect.bottom + gap;
-  var lowerLimit = geometry.imageRect.bottom - clearance;
-  for (final other in geometry.wordRegions) {
-    if (identical(other, region)) continue;
-    final otherRect = other.bounds.rect;
-    final horizontallyOverlaps =
-        math.min(rect.right, otherRect.right) -
-            math.max(rect.left, otherRect.left) >
-        1;
-    if (!horizontallyOverlaps || otherRect.center.dy <= rect.center.dy) {
-      continue;
-    }
-    if (otherRect.top >= rect.bottom - .5) {
-      lowerLimit = math.min(lowerLimit, otherRect.top - clearance);
+/// The meanings of a page in reading order, each with its words.
+@visibleForTesting
+List<(QuranWordMeaningMatch, List<WordKey>)> orderedPageMeanings(
+  Map<WordKey, QuranWordMeaningMatch> meanings,
+) {
+  final words = Map<QuranWordMeaningMatch, List<WordKey>>.identity();
+  final keys = meanings.keys.toList()..sort((a, b) => a.compareTo(b));
+  for (final key in keys) {
+    words.putIfAbsent(meanings[key]!, () => []).add(key);
+  }
+  return [for (final entry in words.entries) (entry.key, entry.value)];
+}
+
+/// One patch per line for a phrase, tall enough to hold the marks above and
+/// below its letters.
+@visibleForTesting
+List<Rect> meaningWashRects(
+  List<QpcWordRegion> regions,
+  Iterable<WordKey> words,
+  QpcPageTransform transform,
+) {
+  final wanted = words.toSet();
+  final lines = <Rect>[];
+  for (final region in regions) {
+    if (!wanted.contains(region.key)) continue;
+    final rect = region.bounds.rect;
+    if (lines.isNotEmpty &&
+        (lines.last.center.dy - rect.center.dy).abs() < rect.height / 2) {
+      lines.last = lines.last.expandToInclude(rect);
+    } else {
+      lines.add(rect);
     }
   }
-  return candidate <= lowerLimit ? candidate : null;
+  return [
+    for (final line in lines)
+      transform.rectToScreen(
+        Rect.fromLTRB(
+          line.left - 5,
+          line.top - 17,
+          line.right + 5,
+          line.bottom + 17,
+        ),
+      ),
+  ];
 }
 
 Rect _meaningAnchorRect(
@@ -4937,48 +5405,186 @@ Rect _meaningAnchorRect(
   return transform.rectToScreen(bounds ?? Rect.zero);
 }
 
-final class _WordMeaningUnderlinePainter extends CustomPainter {
-  const _WordMeaningUnderlinePainter({
+/// Warms the paper behind the words that have a meaning. Ink and Tajweed colours
+/// are left alone, and nothing is added near the letters that could be read as
+/// one of their marks.
+@visibleForTesting
+final class QuranWordMeaningWashPainter extends CustomPainter {
+  const QuranWordMeaningWashPainter({
     required this.meanings,
     required this.regions,
     required this.transform,
     required this.color,
   });
 
-  final Map<WordKey, _ResolvedWordMeaning> meanings;
+  final Map<WordKey, QuranWordMeaningMatch> meanings;
   final List<QpcWordRegion> regions;
   final QpcPageTransform transform;
   final Color color;
 
+  List<Rect> get washRects => [
+    for (final (_, words) in orderedPageMeanings(meanings))
+      ...meaningWashRects(regions, words, transform),
+  ];
+
   @override
   void paint(Canvas canvas, Size size) {
     if (meanings.isEmpty) return;
-    final scale = (transform.scaleX + transform.scaleY) / 2;
-    final paint = Paint()
-      ..color = color.withValues(alpha: .9)
-      ..strokeWidth = (1.5 * scale).clamp(1.0, 1.8)
-      ..strokeCap = StrokeCap.round
-      ..style = PaintingStyle.stroke;
-    for (final region in regions) {
-      final meaning = meanings[region.key];
-      if (meaning == null) continue;
-      final rect = region.bounds.rect;
-      final start = transform.toScreen(
-        Offset(rect.left + 1.5, meaning.underlineY),
+    final paint = Paint()..color = color;
+    for (final rect in washRects) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, const Radius.circular(10)),
+        paint,
       );
-      final end = transform.toScreen(
-        Offset(rect.right - 1.5, meaning.underlineY),
-      );
-      if (end.dx > start.dx) canvas.drawLine(start, end, paint);
     }
   }
 
   @override
-  bool shouldRepaint(_WordMeaningUnderlinePainter oldDelegate) =>
+  bool shouldRepaint(QuranWordMeaningWashPainter oldDelegate) =>
       !mapEquals(oldDelegate.meanings, meanings) ||
       oldDelegate.regions != regions ||
       oldDelegate.transform != transform ||
       oldDelegate.color != color;
+}
+
+/// Rests the whole page except the open word, which keeps its full colours.
+final class _MeaningSpotlight extends StatefulWidget {
+  const _MeaningSpotlight({
+    required this.open,
+    required this.color,
+    required this.lit,
+  });
+
+  final bool open;
+  final Color color;
+  final List<Rect> lit;
+
+  @override
+  State<_MeaningSpotlight> createState() => _MeaningSpotlightState();
+}
+
+final class _MeaningSpotlightState extends State<_MeaningSpotlight> {
+  // Kept so the light fades from the same word when the meaning closes.
+  late List<Rect> _lit = widget.lit;
+
+  @override
+  void didUpdateWidget(_MeaningSpotlight oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open) _lit = widget.lit;
+  }
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween<double>(end: widget.open ? 1 : 0),
+    duration: const Duration(milliseconds: 180),
+    curve: Curves.easeOut,
+    builder: (context, value, _) => value == 0
+        ? const SizedBox.shrink()
+        : CustomPaint(
+            painter: _MeaningSpotlightPainter(
+              color: widget.color.withValues(alpha: .7 * value),
+              lit: _lit,
+            ),
+          ),
+  );
+}
+
+final class _MeaningSpotlightPainter extends CustomPainter {
+  const _MeaningSpotlightPainter({required this.color, required this.lit});
+
+  final Color color;
+  final List<Rect> lit;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rest = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(Offset.zero & size);
+    for (final rect in lit) {
+      rest.addRRect(RRect.fromRectAndRadius(rect, const Radius.circular(10)));
+    }
+    canvas.drawPath(rest, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_MeaningSpotlightPainter oldDelegate) =>
+      oldDelegate.color != color || !listEquals(oldDelegate.lit, lit);
+}
+
+/// The words of a meaning cut from the page image, in their Tajweed colours.
+final class _MeaningWords extends StatelessWidget {
+  const _MeaningWords({
+    required this.image,
+    required this.geometry,
+    required this.words,
+    required this.darkShaderProgram,
+  });
+
+  static const _height = 46.0;
+
+  final ui.Image image;
+  final QpcPageGeometry geometry;
+  final List<WordKey> words;
+  final ui.FragmentProgram? darkShaderProgram;
+
+  @override
+  Widget build(BuildContext context) {
+    final dark = QuranReadingStyle.of(context).dark;
+    final program = darkShaderProgram;
+    final lines = meaningWashRects(
+      geometry.wordRegions,
+      words,
+      QpcPageTransform.fit(
+        sourceRect: geometry.canonicalRect,
+        viewportRect: geometry.canonicalRect,
+        nonUniform: true,
+      ),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final line in lines)
+          Builder(
+            builder: (context) {
+              final source = Rect.fromLTRB(
+                line.left + 5,
+                line.top - 14,
+                line.right - 5,
+                line.bottom + 12,
+              ).intersect(geometry.imageRect);
+              final size = Size(
+                source.width / source.height * _height,
+                _height,
+              );
+              return FittedBox(
+                fit: BoxFit.scaleDown,
+                child: ColoredBox(
+                  // Printed colours need light paper when the shader is gone.
+                  color: dark && program == null
+                      ? AppPalette.rafiqiLightCardSurface
+                      : Colors.transparent,
+                  child: SizedBox.fromSize(
+                    size: size,
+                    child: _QpcPageViewport(
+                      image: image,
+                      geometry: geometry,
+                      transform: QpcPageTransform.fit(
+                        sourceRect: source,
+                        viewportRect: Offset.zero & size,
+                        nonUniform: true,
+                      ),
+                      shaderProgram: program,
+                      lightPaper: !dark,
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
 }
 
 final class _SavedAnnotationPainter extends CustomPainter {
@@ -5460,493 +6066,6 @@ Future<int?> _resolveRubNumber(
   return current?.number;
 }
 
-final class _QuranFloatingToolsMenu extends StatelessWidget {
-  const _QuranFloatingToolsMenu({
-    required this.buttonKey,
-    required this.menuKey,
-    required this.open,
-    required this.wordMeaningsEnabled,
-    required this.tafsirAvailable,
-    required this.translationAvailable,
-    required this.wordMeaningsAvailable,
-    required this.searchAvailable,
-    required this.quickJumpAvailable,
-    required this.onToggle,
-    required this.pageBookmarked,
-    required this.onOpenIndex,
-    required this.onTogglePageBookmark,
-    required this.onHighlight,
-    required this.onTafsir,
-    required this.onTranslation,
-    required this.onWordMeanings,
-    required this.onTajweed,
-    required this.onSearch,
-    required this.onQuickJump,
-    this.onTasmee,
-  });
-
-  final GlobalKey buttonKey;
-  final GlobalKey menuKey;
-  final bool open;
-  final bool wordMeaningsEnabled;
-  final bool tafsirAvailable;
-  final bool translationAvailable;
-  final bool wordMeaningsAvailable;
-  final bool searchAvailable;
-  final bool quickJumpAvailable;
-  final VoidCallback onToggle;
-  final bool pageBookmarked;
-  final VoidCallback onOpenIndex;
-  final VoidCallback onTogglePageBookmark;
-  final VoidCallback onHighlight;
-  final VoidCallback onTafsir;
-  final VoidCallback onTranslation;
-  final VoidCallback onWordMeanings;
-  final VoidCallback onTajweed;
-  final VoidCallback onSearch;
-  final VoidCallback onQuickJump;
-  final VoidCallback? onTasmee;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final chromeColor = _quranReaderChromeColor(context);
-    final railColor = Color.alphaBlend(
-      colors.primary.withValues(alpha: dark ? .18 : .09),
-      colors.surfaceElevated.withValues(alpha: dark ? .94 : .92),
-    );
-    final duration = MediaQuery.of(context).disableAnimations
-        ? Duration.zero
-        : const Duration(milliseconds: 170);
-    Widget reveal(Widget child) => AnimatedSwitcher(
-      duration: duration,
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(
-          scale: Tween<double>(begin: .96, end: 1).animate(animation),
-          alignment: Alignment.topLeft,
-          child: child,
-        ),
-      ),
-      child: child,
-    );
-
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: SizedBox(
-        width: 56,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final maxRailHeight = math.max(0.0, constraints.maxHeight - 56);
-            return Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  child: SizedBox.square(
-                    key: buttonKey,
-                    dimension: 48,
-                    child: Semantics(
-                      button: true,
-                      toggled: open,
-                      label: open ? 'إغلاق أدوات المصحف' : 'فتح أدوات المصحف',
-                      child: Material(
-                        key: const ValueKey('quran-floating-tools-button'),
-                        color: chromeColor,
-                        elevation: 2,
-                        shadowColor: Colors.black26,
-                        shape: const CircleBorder(),
-                        child: IconButton(
-                          tooltip: open ? 'إغلاق الأدوات' : 'أدوات المصحف',
-                          onPressed: onToggle,
-                          icon: AnimatedSwitcher(
-                            duration: duration,
-                            child: Icon(
-                              open ? Icons.close_rounded : Icons.tune_rounded,
-                              key: ValueKey(open),
-                              color: colors.onPrimary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 56,
-                  left: 0,
-                  width: 56,
-                  child: reveal(
-                    open
-                        ? ConstrainedBox(
-                            key: const ValueKey('quran-floating-tools-rail'),
-                            constraints: BoxConstraints(
-                              maxHeight: maxRailHeight,
-                            ),
-                            child: Material(
-                              key: menuKey,
-                              color: railColor,
-                              elevation: 2,
-                              shadowColor: Colors.black12,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(28),
-                                side: BorderSide(
-                                  color: colors.outline.withValues(alpha: .55),
-                                ),
-                              ),
-                              clipBehavior: Clip.antiAlias,
-                              child: ListView(
-                                key: const ValueKey(
-                                  'quran-floating-tools-list',
-                                ),
-                                shrinkWrap: true,
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 5,
-                                ),
-                                children: [
-                                  _FloatingToolsItem(
-                                    icon: Icons.menu_book_outlined,
-                                    label: 'فهرس القرآن',
-                                    onTap: onOpenIndex,
-                                  ),
-                                  _FloatingToolsItem(
-                                    icon: pageBookmarked
-                                        ? Icons.bookmark_rounded
-                                        : Icons.bookmark_border_rounded,
-                                    label: 'حفظ علامة',
-                                    toggled: pageBookmarked,
-                                    onTap: onTogglePageBookmark,
-                                  ),
-                                  _FloatingToolsItem(
-                                    icon: Icons.edit_outlined,
-                                    label: 'تمييز',
-                                    onTap: onHighlight,
-                                  ),
-                                  _FloatingToolsItem(
-                                    icon: Icons.auto_stories_outlined,
-                                    label: 'تفسير',
-                                    onTap: tafsirAvailable ? onTafsir : null,
-                                  ),
-                                  _FloatingToolsItem(
-                                    icon: Icons.translate_rounded,
-                                    label: 'ترجمة',
-                                    onTap: translationAvailable
-                                        ? onTranslation
-                                        : null,
-                                  ),
-                                  _FloatingToolsItem(
-                                    key: const ValueKey(
-                                      'quran-word-meanings-toggle',
-                                    ),
-                                    icon: wordMeaningsEnabled
-                                        ? Icons.library_books_rounded
-                                        : Icons.library_books_outlined,
-                                    label: 'معاني الكلمات',
-                                    state: wordMeaningsAvailable
-                                        ? wordMeaningsEnabled
-                                              ? 'مفعّلة'
-                                              : 'غير مفعّلة'
-                                        : 'قريبًا',
-                                    toggled: wordMeaningsEnabled,
-                                    onTap: wordMeaningsAvailable
-                                        ? onWordMeanings
-                                        : null,
-                                  ),
-                                  _FloatingToolsItem(
-                                    icon: Icons.text_fields_rounded,
-                                    label: 'أحكام التجويد',
-                                    onTap: onTajweed,
-                                  ),
-                                  _FloatingToolsItem(
-                                    icon: Icons.search_rounded,
-                                    label: 'البحث',
-                                    state: searchAvailable ? null : 'قريبًا',
-                                    onTap: searchAvailable ? onSearch : null,
-                                  ),
-                                  _FloatingToolsItem(
-                                    icon: Icons.near_me_outlined,
-                                    label: 'الانتقال السريع',
-                                    state: quickJumpAvailable ? null : 'قريبًا',
-                                    onTap: quickJumpAvailable
-                                        ? onQuickJump
-                                        : null,
-                                  ),
-                                  const _FloatingToolsItem(
-                                    icon: Icons.volunteer_activism_outlined,
-                                    label: 'دعاء ختم القرآن',
-                                    state: 'قريبًا',
-                                  ),
-                                  if (onTasmee != null)
-                                    _FloatingToolsItem(
-                                      icon: Icons.mic_none,
-                                      label: 'التسميع التجريبي',
-                                      onTap: onTasmee,
-                                    ),
-                                ],
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(
-                            key: ValueKey('quran-floating-tools-closed'),
-                          ),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-final class _TajweedColorGuideDialog extends StatelessWidget {
-  const _TajweedColorGuideDialog();
-
-  // QCF V4 Light Color Key:
-  // https://api-docs.quran.foundation/docs/tutorials/fonts/font-rendering/#color-key
-  static const _entries = <_TajweedColorGuideEntry>[
-    _TajweedColorGuideEntry(
-      color: Color(0xFFB50000),
-      name: 'المد اللازم',
-      description: 'يُمد ست حركات.',
-    ),
-    _TajweedColorGuideEntry(
-      color: Color(0xFFF40000),
-      name: 'المد الواجب المتصل',
-      description: 'حرف مد وبعده همزة في نفس الكلمة؛ يُمد 4–5 حركات.',
-    ),
-    _TajweedColorGuideEntry(
-      color: Color(0xFFFF7B00),
-      name: 'المد الجائز المنفصل',
-      description:
-          'حرف مد وبعده همزة في كلمة أخرى؛ يُمد 2 أو 4 أو 6 حركات '
-          'بحسب قواعد القراءة المطبقة.',
-    ),
-    _TajweedColorGuideEntry(
-      color: Color(0xFFCE9E00),
-      name: 'المد الطبيعي',
-      description: 'يُمد حركتين دون سبب إضافي.',
-    ),
-    _TajweedColorGuideEntry(
-      color: Color(0xFF09B000),
-      name: 'الغنة والإخفاء',
-      description: 'صوت أنفي يُراعى عند مواضع الغنة والإخفاء.',
-    ),
-    _TajweedColorGuideEntry(
-      color: Color(0xFF2FADFF),
-      name: 'القلقلة',
-      description: 'اهتزاز صوت أحد حروف «قطب جد» عند سكونه.',
-    ),
-    _TajweedColorGuideEntry(
-      color: Color(0xFF3F48E6),
-      name: 'التفخيم',
-      description: 'تغليظ صوت الحرف عند النطق به.',
-    ),
-    _TajweedColorGuideEntry(
-      color: Color(0xFFA5A5A5),
-      name: 'الحروف غير المنطوقة',
-      description: 'حروف تظهر في الرسم ولا تُنطق في الموضع المحدد.',
-    ),
-  ];
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final screenSize = MediaQuery.sizeOf(context);
-    final textTheme = Theme.of(context).textTheme;
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Dialog(
-        key: const ValueKey('quran-tajweed-guide-dialog'),
-        insetPadding: EdgeInsets.symmetric(
-          horizontal: screenSize.width * .05,
-          vertical: 24,
-        ),
-        elevation: 10,
-        shadowColor: Colors.black38,
-        backgroundColor: colors.surfaceElevated,
-        surfaceTintColor: Colors.transparent,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24),
-          side: BorderSide(color: colors.outline.withValues(alpha: .55)),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 520,
-            maxHeight: screenSize.height * .82,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(20, 12, 8, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        'دليل ألوان التجويد',
-                        key: const ValueKey('quran-tajweed-guide-title'),
-                        style: textTheme.titleLarge?.copyWith(
-                          color: colors.textPrimary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      key: const ValueKey('quran-tajweed-guide-close'),
-                      tooltip: 'إغلاق',
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const Icon(Icons.close_rounded),
-                      color: colors.textPrimary,
-                    ),
-                  ],
-                ),
-              ),
-              Divider(height: 1, color: colors.outline.withValues(alpha: .4)),
-              Flexible(
-                child: ListView.separated(
-                  key: const ValueKey('quran-tajweed-guide-list'),
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.fromLTRB(18, 12, 18, 16),
-                  itemCount: _entries.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, index) {
-                    final entry = _entries[index];
-                    return Semantics(
-                      label: '${entry.name}، ${entry.description}',
-                      child: Row(
-                        key: ValueKey('quran-tajweed-guide-entry-$index'),
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Container(
-                            key: ValueKey('quran-tajweed-guide-color-$index'),
-                            width: 20,
-                            height: 20,
-                            margin: const EdgeInsets.only(top: 2),
-                            decoration: BoxDecoration(
-                              color: entry.color,
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: Colors.black.withValues(alpha: .12),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  entry.name,
-                                  style: textTheme.titleSmall?.copyWith(
-                                    color: colors.textPrimary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  entry.description,
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: colors.textSecondary,
-                                    height: 1.45,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-final class _TajweedColorGuideEntry {
-  const _TajweedColorGuideEntry({
-    required this.color,
-    required this.name,
-    required this.description,
-  });
-
-  final Color color;
-  final String name;
-  final String description;
-}
-
-final class _FloatingToolsItem extends StatelessWidget {
-  const _FloatingToolsItem({
-    required this.icon,
-    required this.label,
-    this.state,
-    this.toggled = false,
-    this.onTap,
-    super.key,
-  });
-
-  final IconData icon;
-  final String label;
-  final String? state;
-  final bool toggled;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final enabled = onTap != null;
-    final semanticLabel = state == null ? label : '$label، $state';
-    return Tooltip(
-      message: semanticLabel,
-      triggerMode: TooltipTriggerMode.longPress,
-      child: Semantics(
-        button: true,
-        enabled: enabled,
-        toggled: toggled,
-        label: semanticLabel,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-          child: Material(
-            color: colors.surface.withValues(alpha: enabled ? .94 : .72),
-            elevation: enabled ? 1 : 0,
-            shadowColor: Colors.black12,
-            shape: CircleBorder(
-              side: BorderSide(
-                color: colors.outline.withValues(alpha: enabled ? .7 : .4),
-              ),
-            ),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: onTap,
-              child: SizedBox.square(
-                dimension: 42,
-                child: Icon(
-                  icon,
-                  size: 21,
-                  color: enabled
-                      ? colors.primary
-                      : colors.textSecondary.withValues(alpha: .62),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 @visibleForTesting
 final class QuranReaderPrimaryAudioBar extends StatelessWidget {
   const QuranReaderPrimaryAudioBar({
@@ -5983,167 +6102,122 @@ final class QuranReaderPrimaryAudioBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Material(
-            key: const ValueKey('quran-bottom-surface'),
-            color: _quranReaderChromeColor(context),
-            elevation: 7,
-            shadowColor: Colors.black38,
-            borderRadius: BorderRadius.circular(24),
-            child: Container(
-              key: const ValueKey('quran-reader-unified-audio-bar'),
-              height: 66,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: colors.accent.withValues(alpha: dark ? .54 : .4),
+    final style = QuranReadingStyle.of(context);
+    return QuranFloatingPanel(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: SizedBox(
+        key: const ValueKey('quran-reader-unified-audio-bar'),
+        height: 66,
+        child: Row(
+          children: [
+            Expanded(
+              child: _GuardedPrimaryMediaInfo(
+                key: const ValueKey('quran-primary-reciter'),
+                enabled: reciterEnabled,
+                onTap: onMediaInfo,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Row(
+                    children: [
+                      if (!playbackActive) ...[
+                        CircleAvatar(
+                          radius: 17,
+                          backgroundColor: style.fill,
+                          child: const QuranIcon(
+                            QuranGlyph.headphones,
+                            size: 18,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                      ],
+                      Expanded(
+                        child: playbackActive
+                            ? Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    currentTitle ?? reciterName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: style.sans(14.5, bold: true),
+                                  ),
+                                  Text(
+                                    currentSubtitle ?? reciterName,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: style.sans(11, color: style.soft),
+                                  ),
+                                ],
+                              )
+                            : Text(
+                                reciterName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: style.sans(14.5, bold: true),
+                              ),
+                      ),
+                      if (!playbackActive)
+                        const QuranIcon(QuranGlyph.chevronDown, size: 17),
+                    ],
+                  ),
                 ),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _GuardedPrimaryMediaInfo(
-                      key: const ValueKey('quran-primary-reciter'),
-                      enabled: reciterEnabled,
-                      onTap: onMediaInfo,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 6),
-                        child: Row(
-                          children: [
-                            if (!playbackActive) ...[
-                              CircleAvatar(
-                                radius: 17,
-                                backgroundColor: colors.onPrimary.withValues(
-                                  alpha: .14,
-                                ),
-                                child: Icon(
-                                  Icons.record_voice_over_rounded,
-                                  size: 19,
-                                  color: colors.onPrimary,
-                                ),
-                              ),
-                              const SizedBox(width: 7),
-                            ],
-                            Expanded(
-                              child: playbackActive
-                                  ? Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          currentTitle ?? reciterName,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: colors.onPrimary,
-                                            fontFamily: AppFonts.thmanyahSans,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        Text(
-                                          currentSubtitle ?? reciterName,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            color: colors.onPrimary.withValues(
-                                              alpha: .82,
-                                            ),
-                                            fontFamily: AppFonts.thmanyahSans,
-                                            fontSize: 10.5,
-                                          ),
-                                        ),
-                                      ],
-                                    )
-                                  : Text(
-                                      reciterName,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: colors.onPrimary,
-                                        fontFamily: AppFonts.thmanyahSans,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                    ),
-                            ),
-                            if (!playbackActive)
-                              Icon(
-                                Icons.expand_more_rounded,
-                                size: 19,
-                                color: colors.onPrimary,
-                              ),
-                          ],
+            ),
+            if (playbackActive)
+              _CompactAudioIcon(
+                key: const ValueKey('quran-primary-previous'),
+                label: 'السابق',
+                glyph: QuranGlyph.previous,
+                onPressed: canPrevious ? onPrevious : null,
+              ),
+            SizedBox(width: playbackActive ? 2 : 8),
+            Semantics(
+              button: true,
+              label: loading
+                  ? 'إلغاء التجهيز'
+                  : playing
+                  ? 'إيقاف مؤقت'
+                  : 'تشغيل',
+              child: IconButton.filled(
+                key: const ValueKey('quran-primary-play'),
+                onPressed: onPlay,
+                style: IconButton.styleFrom(
+                  minimumSize: const Size.square(48),
+                  backgroundColor: style.primary.first,
+                  foregroundColor: style.onPrimary,
+                ),
+                icon: loading
+                    ? SizedBox.square(
+                        dimension: 21,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.4,
+                          color: style.onPrimary,
                         ),
+                      )
+                    : QuranIcon(
+                        playing ? QuranGlyph.pause : QuranGlyph.play,
+                        size: 23,
+                        color: style.onPrimary,
                       ),
-                    ),
-                  ),
-                  if (playbackActive)
-                    _CompactAudioIcon(
-                      key: const ValueKey('quran-primary-previous'),
-                      label: 'السابق',
-                      icon: Icons.skip_previous_rounded,
-                      onPressed: canPrevious ? onPrevious : null,
-                    ),
-                  SizedBox(width: playbackActive ? 2 : 8),
-                  Semantics(
-                    button: true,
-                    label: loading
-                        ? 'إلغاء التجهيز'
-                        : playing
-                        ? 'إيقاف مؤقت'
-                        : 'تشغيل',
-                    child: IconButton.filled(
-                      key: const ValueKey('quran-primary-play'),
-                      onPressed: onPlay,
-                      style: IconButton.styleFrom(
-                        minimumSize: Size.square(playbackActive ? 48 : 54),
-                        backgroundColor: colors.surface,
-                        foregroundColor: colors.primary,
-                      ),
-                      icon: loading
-                          ? SizedBox.square(
-                              dimension: 21,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.4,
-                                color: colors.primary,
-                              ),
-                            )
-                          : Icon(
-                              playing
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              size: 31,
-                            ),
-                    ),
-                  ),
-                  if (playbackActive)
-                    _CompactAudioIcon(
-                      key: const ValueKey('quran-primary-next'),
-                      label: 'التالي',
-                      icon: Icons.skip_next_rounded,
-                      onPressed: canNext ? onNext : null,
-                    ),
-                  if (playbackActive)
-                    _CompactAudioIcon(
-                      key: const ValueKey('quran-primary-stop'),
-                      label: 'إيقاف',
-                      icon: Icons.stop_rounded,
-                      onPressed: onStop,
-                    ),
-                  const SizedBox(width: 4),
-                ],
               ),
             ),
-          ),
+            if (playbackActive)
+              _CompactAudioIcon(
+                key: const ValueKey('quran-primary-next'),
+                label: 'التالي',
+                glyph: QuranGlyph.next,
+                onPressed: canNext ? onNext : null,
+              ),
+            if (playbackActive)
+              _CompactAudioIcon(
+                key: const ValueKey('quran-primary-stop'),
+                label: 'إيقاف',
+                glyph: QuranGlyph.stop,
+                onPressed: onStop,
+              ),
+            const SizedBox(width: 4),
+          ],
         ),
       ),
     );
@@ -6192,12 +6266,12 @@ final class _GuardedPrimaryMediaInfoState
 final class _CompactAudioIcon extends StatelessWidget {
   const _CompactAudioIcon({
     required this.label,
-    required this.icon,
+    required this.glyph,
     required this.onPressed,
     super.key,
   });
   final String label;
-  final IconData icon;
+  final QuranGlyph glyph;
   final VoidCallback? onPressed;
 
   @override
@@ -6209,7 +6283,13 @@ final class _CompactAudioIcon extends StatelessWidget {
       onPressed: onPressed,
       constraints: const BoxConstraints.tightFor(width: 40, height: 48),
       padding: EdgeInsets.zero,
-      icon: Icon(icon, color: context.appColors.onPrimary, size: 23),
+      icon: QuranIcon(
+        glyph,
+        size: 20,
+        color: QuranReadingStyle.of(
+          context,
+        ).text.withValues(alpha: onPressed == null ? .3 : 1),
+      ),
     ),
   );
 }
@@ -6360,479 +6440,6 @@ final class _MushafTopToolbar extends StatelessWidget {
   }
 }
 
-enum _MushafToolbarMode { reading, ayahSelection, wordHighlight }
-
-final class _MushafBottomToolbar extends StatelessWidget {
-  const _MushafBottomToolbar({
-    required this.mode,
-    required this.surahName,
-    required this.pageNumber,
-    required this.juzNumber,
-    required this.saving,
-    required this.copying,
-    required this.loadingTafsir,
-    required this.loadingTranslation,
-    required this.audioAvailable,
-    required this.canListen,
-    required this.listening,
-    required this.canCancelListening,
-    required this.canSaveWordSelection,
-    required this.onEnterWordHighlightMode,
-    required this.onCopyAyahSelection,
-    required this.onShareAyahSelection,
-    required this.onShowTafsirSelection,
-    required this.onShowTranslationSelection,
-    required this.onListenToAyahSelection,
-    required this.onCancelListening,
-    required this.onSaveAyahSelection,
-    required this.onCancelWordHighlightMode,
-    required this.onSaveWordSelection,
-    required this.pageBookmarked,
-    required this.onTogglePageBookmark,
-    required this.onToggleAyahBookmarks,
-    required this.onClearAyahSelection,
-    required this.onShowReaderSettings,
-  });
-
-  final _MushafToolbarMode mode;
-  final String? surahName;
-  final int pageNumber;
-  final int? juzNumber;
-  final bool saving;
-  final bool copying;
-  final bool loadingTafsir;
-  final bool loadingTranslation;
-  final bool audioAvailable;
-  final bool canListen;
-  final bool listening;
-  final bool canCancelListening;
-  final bool canSaveWordSelection;
-  final VoidCallback onEnterWordHighlightMode;
-  final VoidCallback onCopyAyahSelection;
-  final VoidCallback onShareAyahSelection;
-  final VoidCallback onShowTafsirSelection;
-  final VoidCallback onShowTranslationSelection;
-  final VoidCallback onListenToAyahSelection;
-  final VoidCallback onCancelListening;
-  final VoidCallback onSaveAyahSelection;
-  final VoidCallback onCancelWordHighlightMode;
-  final VoidCallback onSaveWordSelection;
-  final bool pageBookmarked;
-  final VoidCallback onTogglePageBookmark;
-  final VoidCallback onToggleAyahBookmarks;
-  final VoidCallback onClearAyahSelection;
-  final VoidCallback onShowReaderSettings;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.appColors;
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final surface = dark ? colors.surfaceElevated : colors.primary;
-    final foreground = dark ? colors.primary : colors.onPrimary;
-    final mutedForeground = dark ? colors.textSecondary : colors.onPrimaryMuted;
-    final border = dark ? colors.outline : colors.accent;
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.only(bottom: 12),
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {},
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: surface.withValues(alpha: dark ? .94 : .91),
-                  borderRadius: BorderRadius.circular(22),
-                  border: Border.all(
-                    color: border.withValues(alpha: dark ? .58 : .46),
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: dark ? .3 : .18),
-                      blurRadius: 18,
-                      offset: const Offset(0, 7),
-                    ),
-                  ],
-                ),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(21),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 160),
-                      child: Padding(
-                        key: ValueKey(mode),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        child: switch (mode) {
-                          _MushafToolbarMode.reading => Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  10,
-                                  4,
-                                  10,
-                                  0,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        surahName == null
-                                            ? 'المصحف'
-                                            : 'سورة $surahName',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          color: foreground,
-                                          fontFamily: AppFonts.thmanyahSans,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      'صفحة ${ArabicNumerals.integer(pageNumber, groupThousands: false)}'
-                                      '${juzNumber == null ? '' : '  •  الجزء ${ArabicNumerals.integer(juzNumber!, groupThousands: false)}'}',
-                                      style: TextStyle(
-                                        color: mutedForeground,
-                                        fontFamily: AppFonts.thmanyahSans,
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              Wrap(
-                                alignment: WrapAlignment.center,
-                                children: [
-                                  if (audioAvailable)
-                                    _MushafToolbarIconAction(
-                                      key: const ValueKey(
-                                        'mushaf-listen-action',
-                                      ),
-                                      icon: Icons.play_arrow_rounded,
-                                      tooltip: listening
-                                          ? canCancelListening
-                                                ? 'إلغاء التنزيل'
-                                                : 'جارٍ التجهيز…'
-                                          : 'استماع',
-                                      foreground: foreground,
-                                      loading: listening,
-                                      onPressed: canCancelListening
-                                          ? onCancelListening
-                                          : canListen && !listening
-                                          ? onListenToAyahSelection
-                                          : null,
-                                    ),
-                                  _MushafToolbarModeLabel(
-                                    icon: Icons.person_outline_rounded,
-                                    label: 'مشاري العفاسي',
-                                    color: foreground,
-                                  ),
-                                  _MushafToolbarAction(
-                                    icon: pageBookmarked
-                                        ? Icons.bookmark_rounded
-                                        : Icons.bookmark_border_rounded,
-                                    label: pageBookmarked
-                                        ? 'إزالة العلامة'
-                                        : 'حفظ الصفحة',
-                                    foreground: foreground,
-                                    mutedForeground: mutedForeground,
-                                    onPressed: onTogglePageBookmark,
-                                  ),
-                                  _MushafToolbarAction(
-                                    icon: Icons.format_color_fill_outlined,
-                                    label: 'تمييز',
-                                    foreground: foreground,
-                                    mutedForeground: mutedForeground,
-                                    onPressed: onEnterWordHighlightMode,
-                                  ),
-                                  _MushafToolbarAction(
-                                    icon: Icons.settings_outlined,
-                                    label: 'إعدادات',
-                                    foreground: foreground,
-                                    mutedForeground: mutedForeground,
-                                    onPressed: onShowReaderSettings,
-                                  ),
-                                ],
-                              ),
-                            ],
-                          ),
-                          _MushafToolbarMode.ayahSelection => LayoutBuilder(
-                            builder: (context, constraints) {
-                              final busy =
-                                  saving ||
-                                  copying ||
-                                  loadingTafsir ||
-                                  loadingTranslation;
-                              final interactionBusy = busy || listening;
-                              return Wrap(
-                                alignment: WrapAlignment.center,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
-                                  _MushafToolbarIconAction(
-                                    key: const ValueKey(
-                                      'mushaf-selection-save',
-                                    ),
-                                    icon: Icons.bookmark_add_outlined,
-                                    tooltip: 'حفظ الآيات',
-                                    foreground: foreground,
-                                    onPressed: interactionBusy
-                                        ? null
-                                        : onToggleAyahBookmarks,
-                                  ),
-                                  _MushafToolbarIconAction(
-                                    icon: Icons.copy_rounded,
-                                    tooltip: 'نسخ',
-                                    foreground: foreground,
-                                    loading: copying,
-                                    onPressed: interactionBusy
-                                        ? null
-                                        : onCopyAyahSelection,
-                                  ),
-                                  _MushafToolbarIconAction(
-                                    key: const ValueKey(
-                                      'mushaf-selection-share',
-                                    ),
-                                    icon: Icons.share_rounded,
-                                    tooltip: 'مشاركة',
-                                    foreground: foreground,
-                                    onPressed: interactionBusy
-                                        ? null
-                                        : onShareAyahSelection,
-                                  ),
-                                  _MushafToolbarIconAction(
-                                    key: const ValueKey(
-                                      'mushaf-selection-highlight',
-                                    ),
-                                    icon: Icons.edit_note_rounded,
-                                    tooltip: 'تمييز وملاحظة',
-                                    foreground: foreground,
-                                    loading: saving,
-                                    onPressed: interactionBusy
-                                        ? null
-                                        : onSaveAyahSelection,
-                                  ),
-                                  PopupMenuButton<String>(
-                                    key: const ValueKey(
-                                      'mushaf-selection-more',
-                                    ),
-                                    tooltip: 'مزيد من إجراءات التحديد',
-                                    enabled: !interactionBusy,
-                                    icon: Icon(
-                                      Icons.more_horiz_rounded,
-                                      color: foreground,
-                                    ),
-                                    onSelected: (value) {
-                                      if (value == 'tafsir') {
-                                        onShowTafsirSelection();
-                                      } else if (value == 'translation') {
-                                        onShowTranslationSelection();
-                                      } else if (value == 'listen') {
-                                        onListenToAyahSelection();
-                                      }
-                                    },
-                                    itemBuilder: (_) => const [
-                                      PopupMenuItem(
-                                        value: 'tafsir',
-                                        child: ListTile(
-                                          leading: Icon(
-                                            Icons.auto_stories_outlined,
-                                          ),
-                                          title: Text('تفسير'),
-                                        ),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'translation',
-                                        child: ListTile(
-                                          leading: Icon(
-                                            Icons.translate_rounded,
-                                          ),
-                                          title: Text('ترجمة'),
-                                        ),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'listen',
-                                        child: ListTile(
-                                          leading: Icon(
-                                            Icons.play_arrow_rounded,
-                                          ),
-                                          title: Text('استماع'),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  _MushafToolbarIconAction(
-                                    key: const ValueKey(
-                                      'mushaf-selection-close',
-                                    ),
-                                    icon: Icons.close_rounded,
-                                    tooltip: 'إغلاق شريط التحديد',
-                                    foreground: foreground,
-                                    onPressed: interactionBusy
-                                        ? null
-                                        : onClearAyahSelection,
-                                  ),
-                                ],
-                              );
-                            },
-                          ),
-                          _MushafToolbarMode.wordHighlight => Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              _MushafToolbarAction(
-                                icon: Icons.close_rounded,
-                                label: 'إلغاء',
-                                foreground: foreground,
-                                mutedForeground: mutedForeground,
-                                onPressed: onCancelWordHighlightMode,
-                              ),
-                              _MushafToolbarModeLabel(
-                                icon: Icons.title_rounded,
-                                label: 'تمييز الكلمات',
-                                color: mutedForeground,
-                              ),
-                              _MushafToolbarAction(
-                                icon: Icons.check_rounded,
-                                label: 'حفظ',
-                                foreground: foreground,
-                                mutedForeground: mutedForeground,
-                                loading: saving,
-                                onPressed: canSaveWordSelection && !saving
-                                    ? onSaveWordSelection
-                                    : null,
-                              ),
-                            ],
-                          ),
-                        },
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-final class _MushafToolbarIconAction extends StatelessWidget {
-  const _MushafToolbarIconAction({
-    required this.icon,
-    required this.tooltip,
-    required this.foreground,
-    required this.onPressed,
-    this.loading = false,
-    super.key,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final Color foreground;
-  final VoidCallback? onPressed;
-  final bool loading;
-
-  @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: tooltip,
-    onPressed: onPressed,
-    constraints: const BoxConstraints.tightFor(width: 52, height: 48),
-    icon: loading
-        ? SizedBox.square(
-            dimension: 18,
-            child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
-          )
-        : Icon(icon, color: foreground),
-  );
-}
-
-final class _MushafToolbarAction extends StatelessWidget {
-  const _MushafToolbarAction({
-    required this.icon,
-    required this.label,
-    required this.foreground,
-    required this.mutedForeground,
-    required this.onPressed,
-    this.loading = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color foreground;
-  final Color mutedForeground;
-  final VoidCallback? onPressed;
-  final bool loading;
-
-  @override
-  Widget build(BuildContext context) => TextButton.icon(
-    style: TextButton.styleFrom(
-      foregroundColor: foreground,
-      disabledForegroundColor: mutedForeground.withValues(alpha: .55),
-      minimumSize: const Size(64, 48),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      textStyle: const TextStyle(
-        fontFamily: AppFonts.thmanyahSans,
-        fontSize: 12,
-        fontWeight: FontWeight.w700,
-      ),
-    ),
-    onPressed: onPressed,
-    icon: loading
-        ? SizedBox.square(
-            dimension: 18,
-            child: CircularProgressIndicator(strokeWidth: 2, color: foreground),
-          )
-        : Icon(icon, size: 20),
-    label: Text(label, maxLines: 1, overflow: TextOverflow.fade),
-  );
-}
-
-final class _MushafToolbarModeLabel extends StatelessWidget {
-  const _MushafToolbarModeLabel({
-    required this.icon,
-    required this.label,
-    required this.color,
-  });
-
-  final IconData icon;
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 8),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 18, color: color),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.fade,
-          style: TextStyle(
-            fontFamily: AppFonts.thmanyahSans,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: color,
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 @immutable
 final class _AnnotationEdit {
   const _AnnotationEdit(this.colorId, this.highlightOpacity, this.comment);
@@ -6853,10 +6460,8 @@ Future<_AnnotationEdit?> _showAnnotationEditor(
   QuranHighlightColorId initialColor = QuranHighlightColorId.yellow,
   double initialOpacity = .32,
   String? initialComment,
-}) => showModalBottomSheet<_AnnotationEdit>(
+}) => showQuranSheet<_AnnotationEdit>(
   context: context,
-  isScrollControlled: true,
-  showDragHandle: true,
   builder: (context) => _AnnotationEditorSheet(
     initialColor: initialColor,
     initialOpacity: initialOpacity,
@@ -6914,14 +6519,14 @@ final class _AnnotationEditorSheetState extends State<_AnnotationEditorSheet> {
     child: SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(
         20,
-        0,
+        8,
         20,
         MediaQuery.viewInsetsOf(context).bottom + 20,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('حفظ التمييز', style: Theme.of(context).textTheme.titleMedium),
+          Text('حفظ التمييز', style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 16),
           const Text('اللون'),
           const SizedBox(height: 8),
@@ -6951,7 +6556,10 @@ final class _AnnotationEditorSheetState extends State<_AnnotationEditorSheet> {
                           ),
                         ),
                         child: _selectedColor == color
-                            ? const Icon(Icons.check_rounded)
+                            ? const Icon(
+                                Icons.check_rounded,
+                                color: Color(0xFF17211C),
+                              )
                             : null,
                       ),
                     ),
