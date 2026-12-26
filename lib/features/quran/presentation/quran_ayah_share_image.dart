@@ -1,13 +1,14 @@
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:tasbeh/core/formatting/arabic_numerals.dart';
-import 'package:tasbeh/core/theme/app_theme.dart';
+import 'package:tasbeh/features/adhkar_horizon/presentation/painters/horizon_painter.dart';
 import 'package:tasbeh/features/quran/domain/models/quran_core_models.dart';
 import 'package:tasbeh/features/quran/domain/translations/quran_translation.dart';
 import 'package:tasbeh/features/quran/presentation/uthmanic_ayah_text.dart';
+import 'package:tasbeh/shared/horizon/horizon_palette.dart';
+import 'package:tasbeh/shared/horizon/horizon_sky.dart';
 
 final class QuranAyahShareSelection {
   QuranAyahShareSelection(List<QuranAyah> ayahs, Map<int, QuranSurah> surahs)
@@ -53,20 +54,20 @@ final class QuranAyahShareTranslation {
 }
 
 const _width = 432.0;
-const _minHeight = 300.0;
-const _maxHeight = 810.0;
+const _minHeight = 576.0;
+const _maxHeight = 900.0;
 const _scale = 2.5;
-const _sideInset = 30.0;
-const _verticalInset = 32.0;
-const quranShareSurahHeaderAsset = 'assets/image/quran/surah_header.png';
+const quranShareSideInset = 34.0;
+const _topInset = 52.0;
+
+/// Air between the last words and the horizon.
+const _skyInset = 46.0;
 const quranShareSurahNameFont = 'MaabQpcSurahName';
 const _surahNameFontAsset = 'assets/fonts/QpcSurahName/surah-name-v4.ttf';
-// The supplied frame's opaque artwork, excluding its transparent margins.
-const _headerSource = Rect.fromLTRB(29, 200, 2136, 552);
-Future<ui.Image>? _headerImage;
 Future<void>? _surahNameFontLoad;
 
-Future<void> _loadSurahNameFont() async {
+/// The calligraphic surah names; asked for again if a first try failed.
+Future<void> loadQuranShareFonts() async {
   final pending = _surahNameFontLoad ??= (FontLoader(
     quranShareSurahNameFont,
   )..addFont(rootBundle.load(_surahNameFontAsset))).load();
@@ -80,39 +81,50 @@ Future<void> _loadSurahNameFont() async {
   }
 }
 
-Future<ui.Image> _loadHeaderImage() => _headerImage ??= () async {
-  final data = await rootBundle.load(quranShareSurahHeaderAsset);
-  final codec = await ui.instantiateImageCodec(
-    data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-  );
-  try {
-    return (await codec.getNextFrame()).image;
-  } finally {
-    codec.dispose();
-  }
-}();
+/// The light a picture is made in.
+@immutable
+final class QuranShareLook {
+  const QuranShareLook({required this.tone, required this.dark});
 
-typedef QuranShareHeaderLayout = ({
-  Rect bounds,
-  TextPainter title,
-  TextPainter ayahCount,
-  TextPainter surahOrder,
-});
+  final HorizonTone tone;
+  final bool dark;
 
+  HorizonPalette get palette =>
+      dark ? HorizonPalette.night : HorizonPalette.pearl;
+
+  /// The ayah and everything else written over the sky.
+  Color get ink => tone.onSky(palette);
+
+  @override
+  bool operator ==(Object other) =>
+      other is QuranShareLook && other.tone == tone && other.dark == dark;
+
+  @override
+  int get hashCode => Object.hash(tone, dark);
+}
+
+/// The words of a picture, measured and in their places.
 final class QuranAyahShareLayout {
-  QuranAyahShareLayout._(this.height, this.top, this.blocks, this.headers);
+  QuranAyahShareLayout._({
+    required this.height,
+    required this.horizon,
+    required this.quran,
+    required this.blocks,
+  });
 
   final double height;
-  final double top;
+
+  /// Top of the line between the sky and the ground.
+  final double horizon;
+
+  final TextPainter quran;
+
+  /// Every text with its top edge, the ayahs first.
   final List<(TextPainter, double)> blocks;
-  final List<QuranShareHeaderLayout> headers;
+
+  Size get size => Size(_width, height);
 
   void dispose() {
-    for (final header in headers) {
-      header.title.dispose();
-      header.ayahCount.dispose();
-      header.surahOrder.dispose();
-    }
     for (final (painter, _) in blocks) {
       painter.dispose();
     }
@@ -122,216 +134,219 @@ final class QuranAyahShareLayout {
 /// Selects the largest readable tier that fits, measuring the actual text.
 QuranAyahShareLayout? layoutQuranAyahShareImage({
   required QuranAyahShareSelection selection,
-  required AppColors colors,
+  required QuranShareLook look,
   QuranAyahShareTranslation? translation,
   bool showBrand = true,
 }) {
+  const textWidth = _width - 2 * quranShareSideInset;
+  final palette = look.palette;
   for (final (size, maxQuranLines) in [(42.0, 3), (32.0, 6), (24.0, null)]) {
-    final blocks = <(TextPainter, double)>[];
-    final headers = <QuranShareHeaderLayout>[];
+    final sky = <(TextPainter, double)>[];
+    final ground = <(TextPainter, double)>[];
     var height = 0.0;
-    const headerWidth = _width - 2 * _sideInset;
-    final headerHeight =
-        headerWidth * _headerSource.height / _headerSource.width;
-    TextPainter medallion(String label, int value) => TextPainter(
-      text: TextSpan(
-        text: '$label\n${ArabicNumerals.integer(value, groupThousands: false)}',
-        style: TextStyle(
-          fontFamily: AppFonts.secondary,
-          fontWeight: FontWeight.w700,
-          fontSize: headerHeight * .20,
-          height: 1,
-          color: const Color(0xFF26372F),
-        ),
-      ),
-      textDirection: TextDirection.rtl,
-      textAlign: TextAlign.center,
-    )..layout();
-    for (final number
-        in selection.ayahs.map((ayah) => ayah.key.surahNumber).toSet()) {
-      final surah = selection.surahs[number]!;
-      final title = TextPainter(
-        text: TextSpan(
-          // Match the Mushaf builder's QPC glyph mapping. The RTL mark keeps
-          // the prefix on the right of the independently authored name glyph.
-          text: '\ue000\u200f\u00a0${String.fromCharCode(0xe000 + number)}',
-          semanticsLabel: 'سورة ${surah.nameArabic}',
-          style: TextStyle(
-            fontFamily: quranShareSurahNameFont,
-            fontSize: headerHeight * .57,
-            height: 1,
-            color: Color(0xFF244B3F),
-          ),
-        ),
-        textDirection: TextDirection.rtl,
-        textAlign: TextAlign.center,
-      )..layout(minWidth: headerWidth * .4, maxWidth: headerWidth * .4);
-      headers.add((
-        title: title,
-        bounds: Rect.fromLTWH(_sideInset, height, headerWidth, headerHeight),
-        ayahCount: medallion('آياتها', surah.ayahCount),
-        surahOrder: medallion('ترتيبها', surah.number),
-      ));
-      height += headerHeight + 12;
-    }
     TextPainter add(
+      List<(TextPainter, double)> to,
       String text, {
-      required TextDirection direction,
       required TextStyle style,
+      TextDirection direction = TextDirection.rtl,
       double gap = 0,
+      String? spoken,
     }) {
-      const textWidth = _width - 2 * _sideInset;
       final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
+        text: TextSpan(text: text, semanticsLabel: spoken, style: style),
         textDirection: direction,
         textAlign: TextAlign.center,
       )..layout(minWidth: textWidth, maxWidth: textWidth);
-      blocks.add((painter, height + gap));
+      to.add((painter, height + gap));
       height += gap + painter.height;
       return painter;
     }
 
-    final cap = _maxHeight - 2 * _verticalInset;
+    final single = selection.ayahs.length == 1;
     final quran = add(
-      selection.ayahs
-          .map(
-            (ayah) => UthmanicAyahText(
-              text: ayah.textUthmani,
-              ayahNumber: ayah.key.ayahNumber,
-            ).displayText,
-          )
-          .join(' '),
-      direction: TextDirection.rtl,
-      gap: 24,
+      sky,
+      single
+          // Alone it needs no marker: its number stands under the surah.
+          ? selection.ayahs.single.textUthmani
+          : selection.ayahs
+                .map(
+                  (ayah) => UthmanicAyahText(
+                    text: ayah.textUthmani,
+                    ayahNumber: ayah.key.ayahNumber,
+                  ).displayText,
+                )
+                .join(' '),
       style: TextStyle(
         fontFamily: KfgqpcUthmanicHafsFont.family,
         fontSize: size,
-        height: 1.52,
-        color: colors.textPrimary,
+        height: maxQuranLines == null ? 1.52 : 1.62,
+        color: look.ink,
       ),
     );
     var fits =
-        height <= cap &&
-        (maxQuranLines == null ||
-            quran.computeLineMetrics().length <= maxQuranLines);
+        maxQuranLines == null ||
+        quran.computeLineMetrics().length <= maxQuranLines;
     if (fits && translation != null) {
       for (final (index, text) in translation.verses.indexed) {
         add(
+          sky,
           text,
           direction: translation.direction,
-          gap: index == 0 ? 24 : 8,
+          gap: index == 0 ? 22 : 8,
           style: TextStyle(
-            fontSize: size * .52,
+            fontSize: size * .5,
             height: 1.5,
-            color: colors.textPrimary,
+            color: look.ink.withValues(alpha: .92),
           ),
         );
-        if (height > cap) {
-          fits = false;
-          break;
-        }
+        if (height > _maxHeight) break;
       }
-      if (fits) {
-        add(
-          '${translation.spec.publisher} · ${translation.spec.sourceName}',
-          direction: translation.direction,
-          gap: 10,
-          style: TextStyle(
-            fontSize: 9,
-            height: 1.4,
-            color: colors.textSecondary,
-          ),
-        );
-      }
-    }
-    if (fits && showBrand) {
       add(
-        'مَآب',
-        direction: TextDirection.rtl,
-        gap: 28,
+        sky,
+        '${translation.spec.publisher} · ${translation.spec.sourceName}',
+        direction: translation.direction,
+        gap: 10,
         style: TextStyle(
-          fontFamily: AppFonts.primary,
-          fontSize: 10.5,
+          fontSize: 9.5,
           height: 1.4,
-          color: colors.textSecondary,
+          color: look.ink.withValues(alpha: .74),
         ),
       );
     }
-    if (fits && height <= cap) {
-      final canvasHeight = math.max(_minHeight, height + 2 * _verticalInset);
-      return QuranAyahShareLayout._(
-        canvasHeight,
-        (canvasHeight - height) / 2,
-        blocks,
-        headers,
+    final words = height;
+
+    height = 0;
+    final surahs = selection.ayahs.map((ayah) => ayah.key.surahNumber).toSet();
+    add(
+      ground,
+      // The names are drawn glyphs without a direction of their own; the RTL
+      // marks keep the first surah on the right.
+      surahs
+          .map((n) => '\u200f${String.fromCharCode(0xe000 + n)}\u200f')
+          .join(' '),
+      spoken: surahs
+          .map((n) => 'سورة ${selection.surahs[n]!.nameArabic}')
+          .join('، '),
+      style: TextStyle(
+        fontFamily: quranShareSurahNameFont,
+        fontSize: 40,
+        height: 1.15,
+        wordSpacing: 22,
+        color: palette.text,
+      ),
+    );
+    if (single) {
+      add(
+        ground,
+        'الآية ${ArabicNumerals.integer(selection.ayahs.single.key.ayahNumber, groupThousands: false)}',
+        gap: 4,
+        style: palette.sans(13.5, color: palette.soft),
       );
     }
-    for (final (painter, _) in blocks) {
-      painter.dispose();
+    if (showBrand) {
+      add(
+        ground,
+        'مآب',
+        gap: 14,
+        style: palette.sans(12.5, color: palette.faint),
+      );
     }
-    for (final header in headers) {
-      header.title.dispose();
-      header.ayahCount.dispose();
-      header.surahOrder.dispose();
+    final foot = height;
+
+    const line = 36.0, end = 26.0;
+    final needed = _topInset + words + _skyInset + line + foot + end;
+    if (!fits || needed > _maxHeight) {
+      for (final (painter, _) in [...sky, ...ground]) {
+        painter.dispose();
+      }
+      continue;
     }
+    final total = needed < _minHeight ? _minHeight : needed;
+    final horizon = total - end - foot - line;
+    final top = _topInset + (horizon - _skyInset - _topInset - words) / 2;
+    return QuranAyahShareLayout._(
+      height: total,
+      horizon: horizon,
+      quran: quran,
+      blocks: [
+        for (final (painter, y) in sky) (painter, top + y),
+        for (final (painter, y) in ground) (painter, horizon + line + y),
+      ],
+    );
   }
   return null;
 }
 
+/// The light behind the words, with the top of its line at [horizon].
+void paintQuranShareSky(
+  Canvas canvas,
+  Size size,
+  double horizon,
+  QuranShareLook look, {
+  required double pixels,
+  ui.FragmentShader? shader,
+}) => paintHorizonSky(
+  canvas,
+  size,
+  tone: look.tone,
+  apex: horizon,
+  dark: look.dark,
+  radius: 480,
+  pixels: pixels,
+  shader: shader,
+);
+
+/// The whole picture; the page shows it with the very same strokes that are
+/// sent.
+void paintQuranAyahShareImage(
+  Canvas canvas,
+  QuranAyahShareLayout layout,
+  QuranShareLook look, {
+  double pixels = _scale,
+  ui.FragmentShader? shader,
+}) {
+  paintQuranShareSky(
+    canvas,
+    layout.size,
+    layout.horizon,
+    look,
+    pixels: pixels,
+    shader: shader,
+  );
+  for (final (painter, top) in layout.blocks) {
+    painter.paint(canvas, Offset(quranShareSideInset, top));
+  }
+}
+
 Future<Uint8List?> renderQuranAyahShareImage({
   required QuranAyahShareSelection selection,
-  required AppColors colors,
+  required QuranShareLook look,
   QuranAyahShareTranslation? translation,
   bool showBrand = true,
 }) async {
-  await _loadSurahNameFont();
+  await loadQuranShareFonts();
+  if (look.dark) await HorizonShader.load();
   final layout = layoutQuranAyahShareImage(
     selection: selection,
-    colors: colors,
+    look: look,
     translation: translation,
     showBrand: showBrand,
   );
   if (layout == null) return null;
+  final shader = look.dark ? HorizonShader.create() : null;
   try {
-    final headerImage = await _loadHeaderImage();
-    final pixelHeight = (layout.height * _scale).ceil();
     final recorder = ui.PictureRecorder();
-    final canvas = Canvas(recorder)..scale(_scale);
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, _width, pixelHeight / _scale),
-      Paint()..color = AppPalette.rafiqiLightBackground,
+    paintQuranAyahShareImage(
+      Canvas(recorder)..scale(_scale),
+      layout,
+      look,
+      shader: shader,
     );
-    for (final (:title, :bounds, :ayahCount, :surahOrder) in layout.headers) {
-      final rect = bounds.shift(Offset(0, layout.top));
-      canvas.drawImageRect(
-        headerImage,
-        _headerSource,
-        rect,
-        Paint()..filterQuality = FilterQuality.high,
-      );
-      // Centers of the cream medallions in the existing header artwork.
-      for (final (painter, centerX) in [
-        (ayahCount, .194),
-        (title, .5),
-        (surahOrder, .805),
-      ]) {
-        painter.paint(
-          canvas,
-          Offset(
-            rect.left + rect.width * centerX - painter.width / 2,
-            rect.center.dy - painter.height / 2,
-          ),
-        );
-      }
-    }
-    for (final (painter, offset) in layout.blocks) {
-      painter.paint(canvas, Offset(_sideInset, layout.top + offset));
-    }
     final picture = recorder.endRecording();
     try {
       final image = await picture.toImage(
         (_width * _scale).round(),
-        pixelHeight,
+        (layout.height * _scale).floor(),
       );
       try {
         final png = await image.toByteData(format: ui.ImageByteFormat.png);
@@ -344,6 +359,7 @@ Future<Uint8List?> renderQuranAyahShareImage({
       picture.dispose();
     }
   } finally {
+    shader?.dispose();
     layout.dispose();
   }
 }
